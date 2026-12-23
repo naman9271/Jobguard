@@ -1,0 +1,61 @@
+name: jobguard
+
+services:
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:${JOBGUARD_REDIS_PORT:-6399}:6379"
+    tmpfs:
+      - /data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: jobguard
+      POSTGRES_PASSWORD: jobguard
+      POSTGRES_DB: postgres
+    ports:
+      - "127.0.0.1:${JOBGUARD_POSTGRES_PORT:-5439}:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jobguard -d postgres"]
+      interval: 1s
+      timeout: 3s
+      retries: 60
+
+  dev:
+    profiles: ["dev"]
+    build:
+      context: docker
+      dockerfile: dev.Dockerfile
+      args:
+        RUBY_VERSION: "${RUBY_VERSION:-3.4}"
+        UID: "${UID:-1000}"
+        GID: "${GID:-1000}"
+    image: "jobguard-dev:ruby-${RUBY_VERSION:-3.4}"
+    init: true
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+    volumes:
+      - .:/work
+      - bundle:/bundle
+    working_dir: /work
+    command: ["bash"]
+
+volumes:
+  bundle:
+    name: "jobguard-bundle-ruby-${RUBY_VERSION:-3.4}"
