@@ -1,8 +1,6 @@
 module JobGuard
   module Infrastructure
     class PostgresDatabase
-      SCHEMA_TABLES = %w[schema_migrations ar_internal_metadata].freeze
-
       TABLES_SQL = <<~SQL.freeze
         SELECT format('%I.%I', n.nspname, c.relname) AS qualified, c.relname AS name
         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -11,27 +9,9 @@ module JobGuard
 
       attr_reader :config_name, :endpoint
 
-      def self.from_active_record(environment)
-        return [] unless defined?(::ActiveRecord::Base)
-
-        connected = ::ActiveRecord::Base.connection_handler.connection_pool_list(:all).map(&:db_config)
-        (configured(environment) + connected.map { |config| new(config) }).uniq { |database| database.endpoint.fingerprint }
-      end
-
-      def self.configured(environment)
-        return [] unless defined?(::ActiveRecord::Base)
-
-        ::ActiveRecord::Base.configurations.configs_for(env_name: environment, include_hidden: true).map { |config| new(config) }
-      end
-
       def initialize(db_config)
         @config_name = db_config.name
         @settings = db_config.configuration_hash.transform_keys(&:to_sym)
-        unless %w[postgresql postgis].include?(db_config.adapter.to_s)
-          raise PreflightError,
-                "database #{config_name.inspect} uses the #{db_config.adapter} adapter; JobGuard can only verify ownership of PostgreSQL databases"
-        end
-
         @endpoint = Endpoint.new(
           role: "database #{config_name.inspect}", store: "postgresql",
           host: normalized_host, port: (@settings[:port] || ENV["PGPORT"] || 5432).to_i, name: @settings[:database].to_s
@@ -63,7 +43,7 @@ module JobGuard
       def empty?
         with_connection do |connection|
           connection.exec(TABLES_SQL).none? do |row|
-            next false if SCHEMA_TABLES.include?(row["name"])
+            next false if Databases::SCHEMA_TABLES.include?(row["name"])
 
             connection.exec("SELECT EXISTS (SELECT 1 FROM #{row["qualified"]}) AS filled").first["filled"] == "t"
           end

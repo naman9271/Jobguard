@@ -229,7 +229,8 @@ RSpec.describe JobGuard::Infrastructure::PostgresDatabase do
   end
 
   it "refuses databases it cannot verify" do
-    expect { database(adapter: "sqlite3") }.to raise_error(JobGuard::PreflightError, /only verify ownership of PostgreSQL/)
+    config = Struct.new(:name, :adapter, :configuration_hash).new("primary", "mysql2", {})
+    expect { JobGuard::Infrastructure::Databases.build(config) }.to raise_error(JobGuard::PreflightError, /only verify ownership of PostgreSQL and SQLite/)
   end
 end
 

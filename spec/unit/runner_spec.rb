@@ -212,7 +212,7 @@ RSpec.describe JobGuard::Runner do
 
   it "reports unsupported scenarios before starting anything" do
     stub_const("ActiveRecord::Base", Class.new { def self.connection_handler = Struct.new(:x) { def connection_pool_list(*) = [] }.new })
-    allow(JobGuard::Infrastructure::PostgresDatabase).to receive(:from_active_record).and_return([])
+    allow(JobGuard::Infrastructure::Databases).to receive(:in_use).and_return([])
     result = run(scenario(:transaction_commit, EffectJob).optional)
 
     expect(result).to be_unsupported

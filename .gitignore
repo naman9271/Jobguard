@@ -13,3 +13,4 @@
 /examples/rails_demo/tmp/
 .rspec_status
 /examples/rails_demo/db/queue_schema.rb
+/examples/rails_demo/storage/
