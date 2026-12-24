@@ -18,7 +18,9 @@ module JobGuard
 
     Run = Data.define(:adapter, :exit_code, :results, :error)
 
-    def initialize(adapters:, arguments:, command:, chdir:, timeout:)
+    attr_reader :runs, :adapters, :project_arguments
+
+    def initialize(adapters:, arguments:, command:, chdir:, timeout:, project_arguments: [])
       raise ConfigurationError, "compare needs at least two different adapters" if adapters.uniq.size < 2
 
       @adapters = adapters.uniq
@@ -26,11 +28,22 @@ module JobGuard
       @command = command
       @chdir = chdir
       @timeout = timeout
+      @project_arguments = project_arguments
     end
 
     def call
       @runs = @adapters.map { |adapter| boot(adapter) }
       self
+    end
+
+    def query(adapter, *arguments)
+      Dir.mktmpdir("jobguard-compare") do |directory|
+        output = File.join(directory, "answer.json")
+        status = spawn_and_wait(adapter, [*arguments, "--adapter", adapter, "--format", "json"], output)
+        JSON.parse(File.read(output)) if status&.success?
+      end
+    rescue JSON::ParserError
+      nil
     end
 
     def exit_code
@@ -56,16 +69,19 @@ module JobGuard
     def boot(adapter)
       Dir.mktmpdir("jobguard-compare") do |directory|
         output = File.join(directory, "report.json")
-        argv = @command + ["run", *@arguments, "--adapter", adapter, "--format", "json", "--output", output]
-        program = argv.first
-        pid = Process.spawn({ "JOBGUARD_ADAPTER" => adapter }, [program, program], *argv.drop(1), chdir: @chdir, in: File::NULL, out: File::NULL, err: File::NULL)
-        status = wait(pid)
+        status = spawn_and_wait(adapter, ["run", *@arguments, "--adapter", adapter, "--format", "json", "--output", output], File::NULL)
         document = File.file?(output) ? JSON.parse(File.read(output)) : nil
         next Run.new(adapter: adapter, exit_code: 2, results: [], error: "the run produced no report; run it alone to see why") unless status && document
 
         code = Status::EXIT_PRECEDENCE.include?(status.exitstatus) ? status.exitstatus : 2
         Run.new(adapter: adapter, exit_code: code, results: document.fetch("results"), error: nil)
       end
+    end
+
+    def spawn_and_wait(adapter, arguments, output)
+      program, *rest = @command + arguments
+      pid = Process.spawn({ "JOBGUARD_ADAPTER" => adapter }, [program, program], *rest, chdir: @chdir, in: File::NULL, out: output, err: File::NULL)
+      wait(pid)
     end
 
     def wait(pid)
