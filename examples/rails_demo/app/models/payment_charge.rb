@@ -1,0 +1,2 @@
+class PaymentCharge < ProviderRecord
+end

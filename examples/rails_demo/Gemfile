@@ -1,0 +1,13 @@
+source "https://rubygems.org"
+
+gem "good_job", "~> #{ENV.fetch("GOOD_JOB_VERSION", "4.24")}"
+gem "pg", "~> 1.5"
+gem "rails", "~> #{ENV.fetch("RAILS_VERSION", "8.1.0")}"
+gem "sidekiq", "~> #{ENV.fetch("SIDEKIQ_VERSION", "8.1")}"
+gem "solid_queue", "~> #{ENV.fetch("SOLID_QUEUE_VERSION", "1.7")}"
+
+group :test do
+  gem "jobguard", path: ENV.fetch("JOBGUARD_PATH", "../..")
+  gem "minitest", ">= 5.25"
+  gem "rspec-rails", "~> 8.0"
+end

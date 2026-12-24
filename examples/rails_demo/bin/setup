@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+export RAILS_ENV=test JOBGUARD_ENABLED=1
+
+bundle check >/dev/null 2>&1 || bundle install
+cp "$(bundle show solid_queue)/lib/generators/solid_queue/install/templates/db/queue_schema.rb" db/queue_schema.rb
+bin/rails db:drop db:prepare
+bin/rails runner 'load Rails.root.join("db/queue_schema.rb")'
+bundle exec jobguard claim --adapter sidekiq --yes

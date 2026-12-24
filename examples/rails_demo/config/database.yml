@@ -1,0 +1,24 @@
+default: &default
+  adapter: postgresql
+  encoding: unicode
+  max_connections: 10
+  pool: 10
+  host: <%= ENV.fetch("POSTGRES_HOST", "127.0.0.1") %>
+  port: <%= ENV.fetch("POSTGRES_PORT", "5439") %>
+  username: jobguard
+  password: jobguard
+
+<% %w[test development].each do |name| %>
+<%= name %>:
+  primary:
+    <<: *default
+    database: jobguard_demo_<%= name %>
+  queue:
+    <<: *default
+    database: jobguard_demo_<%= name %>_queue
+    migrations_paths: db/queue_migrate
+  provider:
+    <<: *default
+    database: jobguard_demo_<%= name %>_provider
+    migrations_paths: db/provider_migrate
+<% end %>

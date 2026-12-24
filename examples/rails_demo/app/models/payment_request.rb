@@ -1,0 +1,2 @@
+class PaymentRequest < ProviderRecord
+end
