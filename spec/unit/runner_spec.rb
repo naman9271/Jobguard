@@ -251,6 +251,14 @@ RSpec.describe JobGuard::Runner do
     expect(result.assertions.first).to be_passed
   end
 
+  it "bounds an enqueue that never returns" do
+    builder = JobGuard::ScenarioBuilder.new(:baseline, config: config).job(EffectJob) { sleep }.timeout(0.5)
+    result = run(builder, 0)
+
+    expect(result).to be_inconclusive
+    expect(result.reasons.first).to include("exceeded its 0.5s deadline")
+  end
+
   it "keeps a result when a probe raises something that is not a StandardError" do
     [-> { require "no/such/file" }, -> { raise RSpec::Expectations::ExpectationNotMetError, "nope" }].each do |probe|
       result = scenario(:baseline, EffectJob).expect("broken", equals: 1) { probe.call }.run

@@ -1,5 +1,6 @@
 require "fileutils"
 require "json"
+require "timeout"
 
 module JobGuard
   class Session
@@ -80,10 +81,20 @@ module JobGuard
     end
 
     def deliver
-      handle = adapter.enqueue!(target, self, ordinal: deliveries.size + 1)
+      handle = bounded { adapter.enqueue!(target, self, ordinal: deliveries.size + 1) }
       journal.append("enqueued", delivery_id: handle.id, backend_id: handle.backend_id, ordinal: handle.ordinal)
       @deliveries << handle
       handle
+    end
+
+    def bounded(&)
+      return yield unless deadline
+
+      deadline.check!
+      Timeout.timeout([deadline.remaining, 0.001].max, &)
+    rescue Timeout::Error
+      deadline&.check!
+      raise
     end
 
     def attempt_log

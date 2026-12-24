@@ -15,7 +15,8 @@ module JobGuard
         handle = nil
         connection_class.transaction do
           session.journal.append("transaction_opened")
-          spec.transaction&.fetch(:body)&.call
+          body = spec.transaction&.fetch(:body)
+          session.bounded { body.call } if body
           handle = session.deliver
           observe_before_end(session, handle)
           yield handle
