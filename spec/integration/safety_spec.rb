@@ -41,6 +41,12 @@ RSpec.describe "safety" do
     expect(outcome.out).to include("FAIL endpoints", "not in allowed_hosts")
   end
 
+  it "refuses databases that Rails hides from its own tasks" do
+    outcome = refuse("doctor", "--adapter", "sidekiq", "--config", File.join(Demo::SCENARIOS, "hidden_database.rb"))
+
+    expect(outcome.out).to include('FAIL endpoints: database "shadow" points at a host that is not in allowed_hosts')
+  end
+
   it "refuses an unmarked Redis database and leaves it untouched" do
     url = ENV.fetch("REDIS_URL", "redis://127.0.0.1:6399/0").sub(%r{/\d+\z}, "/7")
     outcome = Demo.jobguard(*baseline, env: { "REDIS_URL" => url })

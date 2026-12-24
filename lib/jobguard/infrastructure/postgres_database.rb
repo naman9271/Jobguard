@@ -14,9 +14,14 @@ module JobGuard
       def self.from_active_record(environment)
         return [] unless defined?(::ActiveRecord::Base)
 
-        ::ActiveRecord::Base.configurations.configs_for(env_name: environment).map { |config| new(config) }.uniq do |database|
-          [database.endpoint.host, database.endpoint.port, database.endpoint.name]
-        end
+        connected = ::ActiveRecord::Base.connection_handler.connection_pool_list(:all).map(&:db_config)
+        (configured(environment) + connected.map { |config| new(config) }).uniq { |database| database.endpoint.fingerprint }
+      end
+
+      def self.configured(environment)
+        return [] unless defined?(::ActiveRecord::Base)
+
+        ::ActiveRecord::Base.configurations.configs_for(env_name: environment, include_hidden: true).map { |config| new(config) }
       end
 
       def initialize(db_config)
