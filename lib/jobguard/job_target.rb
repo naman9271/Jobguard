@@ -40,17 +40,25 @@ module JobGuard
         job_class.name
       end
 
-      def arguments
-        return [@args, @kwargs] unless @resolver
+      def argument_count
+        @resolver ? nil : @args.size + @kwargs.size
+      end
 
-        resolved = @resolver.call
-        list = resolved.is_a?(Array) ? resolved : [resolved]
-        validate_arguments!(list, {})
-        [list, {}]
+      def arguments
+        @arguments ||= @resolver ? resolve : [@args, @kwargs]
       end
 
       def perform_directly
         raise UnsupportedError, "direct replay is only available for Active Job classes"
+      end
+
+      private
+
+      def resolve
+        resolved = @resolver.call
+        list = resolved.is_a?(Array) ? resolved : [resolved]
+        validate_arguments!(list, {})
+        [list, {}]
       end
     end
 
@@ -68,7 +76,7 @@ module JobGuard
         job = job_class.new(*args, **kwargs)
         accepted = job.enqueue(queue: queue)
         unless accepted
-          reason = job.enqueue_error ? "#{job.enqueue_error.class}" : "a callback aborted the enqueue"
+          reason = job.enqueue_error ? job.enqueue_error.class.to_s : "a callback aborted the enqueue"
           raise EnqueueError, "#{class_name} was not accepted by the queue (#{reason})"
         end
 
