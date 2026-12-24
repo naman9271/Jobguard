@@ -39,7 +39,7 @@ module JobGuard
         end
 
         def alive?
-          members.any?
+          members.any? || leader_alive?
         end
 
         def owns?(candidate)

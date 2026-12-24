@@ -42,6 +42,15 @@ RSpec.describe JobGuard::Infrastructure::WorkerSupervisor do
     expect(supervisor.stop(worker, deadline: soon(0.2))).to have_attributes(exited: false, forced: true, remaining: [])
   end
 
+  it "counts a worker as running until its exit status is known" do
+    worker = ruby("trap(:TERM) { exit(0) }; $stdout.sync = true; puts :up; sleep")
+    wait_for_log(worker, "up")
+    allow(JobGuard::Infrastructure::ProcessTable).to receive(:group_members).and_return([])
+
+    expect(worker).to be_alive
+    expect(supervisor.stop(worker, deadline: soon)).to have_attributes(exited: true, exit_status: 0)
+  end
+
   it "refuses to signal processes it did not start" do
     outsider = Process.spawn("sleep", "30")
     stranger = described_class::OwnedWorker.new(id: "x", pid: outsider, reader: IO.pipe.first.tap(&:close))

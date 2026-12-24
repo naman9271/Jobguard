@@ -10,7 +10,7 @@ All runs were local, in containers, on one Linux machine.
 
 | Check | Result |
 |---|---|
-| Unit tests, Ruby 3.3.14, 3.4.13 and 4.0.10 | 171 examples, 0 failures on each |
+| Unit tests, Ruby 3.3.14, 3.4.13 and 4.0.10 | 172 examples, 0 failures on each |
 | Coverage of the core by unit tests | 91.7% lines, 73.5% branches. Code that needs a live backend is left out of this number and covered by the integration suite. |
 | Integration suite, reference tuple | 43 examples, 0 failures |
 | Integration suite, oldest tuple | 43 examples, 0 failures |
@@ -23,11 +23,12 @@ All runs were local, in containers, on one Linux machine.
 
 ## Problems found while testing
 
-These were found by the project's own suites or by reading the code against the specification, and fixed. They are listed because they show where the risk is.
+These were found by the project's own suites, by CI or by reading the code against the specification, and fixed. They are listed because they show where the risk is.
 
 | Problem | Fix |
 |---|---|
 | **A false pass.** Job arguments given as a block were evaluated again for each delivery. If the block created a record, `duplicate_replay` sent two different inputs, and a job that duplicates its work passed. | The block is evaluated once per run, with a regression test |
+| A worker that exited between two checks was reported as stopped without its exit status. The first CI run on GitHub showed it; no local run had. | A worker counts as running until its exit status is known |
 | Nothing limited the size of the event journal | It stops at 4 MB and the run ends as `infrastructure_error` |
 | Rails turns on the query cache around RSpec examples, so JobGuard kept reading old job states on Solid Queue and GoodJob | The cache is cleared before every observation and every probe |
 | Solid Queue changes its process title, which hides its environment from `jobguard cleanup` | Workers also hold a file in the run directory open, and cleanup looks for that |
