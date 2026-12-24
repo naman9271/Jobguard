@@ -9,7 +9,7 @@ module JobGuard
       TYPES = %w[
         worker_ready enqueued attempt_started checkpoint_reached fault_triggered hold_released hold_expired
         barrier_arrived barrier_released barrier_timeout attempt_failed attempt_finished attempt_interrupted
-        retry_observed retry_stopped job_discarded worker_signaled worker_stopped worker_killed
+        retry_observed retry_stopped job_discarded worker_rejected worker_signaled worker_stopped worker_killed
         transaction_opened transaction_committed transaction_rolled_back manual_recovery dependency_request
         probe_observed cleanup_completed
       ].freeze

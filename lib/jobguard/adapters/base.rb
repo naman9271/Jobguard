@@ -60,6 +60,18 @@ module JobGuard
         verify_target!(context.target)
       end
 
+      def verify_worker!(runtime, settings)
+        config = Configuration.new(allowed_hosts: settings.fetch("allowed_hosts"), owner: settings.fetch("owner")).finalize!
+        preflight = Infrastructure::Preflight.new(config: config, adapter: self)
+        preflight.verify_hosts!
+        preflight.verify_ownership!
+        moved = preflight.endpoints.reject { |role, fingerprint| settings.fetch("endpoints")[role] == fingerprint }.keys
+        raise UnsafeEndpointError, "#{moved.join(", ")} is not the one the runner uses" if moved.any?
+      rescue PreflightError => e
+        runtime.journal.append("worker_rejected", worker_id: runtime.worker_id, message: Redactor.scrub(e.message))
+        raise
+      end
+
       def start_worker!(session)
         session.launch_worker
       end
@@ -71,6 +83,9 @@ module JobGuard
           session.journal.events("worker_ready").any? { |event| event["worker_id"] == worker.id }
         end
         return worker if ready
+
+        rejection = session.journal.events("worker_rejected").find { |event| event["worker_id"] == worker.id }
+        raise PreflightError, "the worker process refused to start: #{rejection["message"]}" if rejection
 
         reason = worker.leader_alive? ? "did not report ready within #{deadline.seconds}s" : "exited during boot (#{exit_reason(worker)})"
         raise WorkerBootError, "#{name} worker #{worker.id} #{reason}#{session.log_excerpt(worker)}"

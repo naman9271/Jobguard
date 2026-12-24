@@ -69,6 +69,7 @@ module JobGuard
         ENV["SOLID_QUEUE_SKIP_RECURRING"] = "true"
         ENV.delete("SOLID_QUEUE_ONLY_RECURRING")
         require File.join(settings.fetch("app_root"), "config/environment")
+        verify_worker!(runtime, settings)
         require "solid_queue/cli"
         ::SolidQueue.shutdown_timeout = settings.fetch("shutdown_timeout")
         ::SolidQueue.on_worker_start { runtime.ready!(pid: Process.pid) }

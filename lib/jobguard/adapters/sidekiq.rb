@@ -63,6 +63,9 @@ module JobGuard
 
       def verify_target!(target)
         raise UnsupportedError, "the sidekiq adapter cannot run #{target.kind}" unless %i[active_job sidekiq_job].include?(target.kind)
+        return unless target.job_class.respond_to?(:get_sidekiq_options) && target.job_class.get_sidekiq_options["pool"]
+
+        raise UnsupportedError, "#{target.class_name} has its own Redis pool, and JobGuard can only verify the default one"
       end
 
       def stores
@@ -85,6 +88,7 @@ module JobGuard
         ::Sidekiq.configure_server do |config|
           config.server_middleware { |chain| chain.prepend(ServerMiddleware, runtime) }
           config.on(:startup) do
+            verify_worker!(runtime, settings)
             config[:poll_interval_average] = settings.fetch("scheduler_interval")
             runtime.ready!(pid: Process.pid)
           end

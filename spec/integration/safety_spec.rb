@@ -47,6 +47,25 @@ RSpec.describe "safety" do
     expect(outcome.out).to include('FAIL endpoints: database "shadow" points at a host that is not in allowed_hosts')
   end
 
+  %w[sidekiq solid_queue good_job].each do |adapter|
+    it "refuses a #{adapter} worker that would use a store nobody claimed" do
+      config = File.join(Demo::SCENARIOS, "diverted_worker.rb")
+      outcome = Demo.jobguard("run", "--adapter", adapter, "--file", "spec/jobguard/safe_scenarios.rb", "--only", "baseline", "--config", config)
+
+      expect(outcome.exit_code).to eq(2)
+      expect(outcome.out).to include("the worker process refused to start", "no JobGuard ownership marker")
+      expect(Demo.redis(database: 9) { |client| client.call("DBSIZE") }).to eq(0)
+      expect(Demo.leftovers).to eq(Demo::CLEAN)
+    end
+  end
+
+  it "refuses a worker that uses another database than the runner, even a claimed one" do
+    outcome = Demo.jobguard(*baseline, "--config", File.join(Demo::SCENARIOS, "other_database.rb"))
+
+    expect(outcome.exit_code).to eq(2)
+    expect(outcome.out).to include('database "primary" is not the one the runner uses')
+  end
+
   it "refuses an unmarked Redis database and leaves it untouched" do
     url = ENV.fetch("REDIS_URL", "redis://127.0.0.1:6399/0").sub(%r{/\d+\z}, "/7")
     outcome = Demo.jobguard(*baseline, env: { "REDIS_URL" => url })

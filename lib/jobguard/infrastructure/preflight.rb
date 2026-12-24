@@ -61,6 +61,10 @@ module JobGuard
         @resources ||= (adapter.stores + PostgresDatabase.from_active_record("test")).uniq { |item| item.endpoint.fingerprint }
       end
 
+      def endpoints
+        (adapter.stores + PostgresDatabase.configured("test")).to_h { |item| [item.endpoint.role, item.endpoint.fingerprint] }
+      end
+
       def verify_hosts!
         resources.each { |resource| resource.verify_host!(config.allowed_hosts) }
         "#{resources.size} endpoint(s) on allowed hosts"

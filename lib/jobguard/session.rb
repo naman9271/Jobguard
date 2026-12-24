@@ -212,9 +212,11 @@ module JobGuard
     end
 
     def write_worker_settings
+      preflight = Infrastructure::Preflight.new(config: config, adapter: adapter)
       settings = adapter.worker_settings(self).merge(
         "adapter" => adapter.name, "app_root" => config.app_path, "runner_pid" => Process.pid, "seed" => config.seed,
-        "library" => Adapters.library(adapter.name)
+        "library" => Adapters.library(adapter.name), "allowed_hosts" => config.allowed_hosts,
+        "owner" => preflight.owner, "endpoints" => preflight.endpoints
       )
       Infrastructure::AtomicFile.write(File.join(run_dir, "worker.json"), JSON.generate(settings))
     end

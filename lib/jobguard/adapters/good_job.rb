@@ -69,6 +69,7 @@ module JobGuard
 
       def run_worker(runtime, settings)
         require File.join(settings.fetch("app_root"), "config/environment")
+        verify_worker!(runtime, settings)
         require "good_job/cli"
         announce_when_started(runtime)
         ::GoodJob::CLI.start(
