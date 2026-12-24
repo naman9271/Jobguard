@@ -1,0 +1,1 @@
+require "jobguard/integrations/minitest"
