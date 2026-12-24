@@ -31,6 +31,7 @@ module JobGuard
   class WorkerBootError < Error; end
   class ProcessOwnershipError < Error; end
   class EnqueueError < Error; end
+  class JournalLimitError < Error; end
 
   class ProbeError < Error
     def category

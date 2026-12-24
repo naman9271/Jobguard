@@ -39,8 +39,8 @@ module JobGuard
       end
     end
 
-    def wait_until!(interval:, &block)
-      wait_until(interval: interval, &block) || raise(DeadlineExceeded, "#{label} exceeded its #{format_seconds} deadline")
+    def wait_until!(interval:, &)
+      wait_until(interval: interval, &) || raise(DeadlineExceeded, "#{label} exceeded its #{format_seconds} deadline")
     end
 
     private

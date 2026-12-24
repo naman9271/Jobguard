@@ -1,16 +1,17 @@
 module JobGuard
   module Redactor
-    MASK = "[REDACTED]"
+    MASK = "[REDACTED]".freeze
     MAX_LENGTH = 500
 
     CONNECTION_URL = %r{\b(rediss?|postgres(?:ql)?|mysql2?|trilogy|amqps?|mongodb(?:\+srv)?|unix)://[^\s"'<>]+}i
     URL_CREDENTIALS = %r{\b([a-z][a-z0-9+.-]*)://[^\s/@"'<>]+@}i
     EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i
-    BEARER = /\b(bearer|basic)\s+[A-Z0-9._~+\/=-]{8,}/i
-    ASSIGNMENT = /\b([A-Z0-9_-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|authorization|credential)[A-Z0-9_-]*)(["']?\s*(?:=>|=|:)\s*)("[^"]*"|'[^']*'|[^\s,;&}]+)/i
+    BEARER = %r{\b(bearer|basic)\s+[A-Z0-9._~+/=-]{8,}}i
+    SECRET_WORD = /password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|authorization|credential/i
+    ASSIGNMENT = /\b([A-Z0-9_-]*(?:#{SECRET_WORD})[A-Z0-9_-]*)(["']?\s*(?:=>|=|:)\s*)("[^"]*"|'[^']*'|[^\s,;&}]+)/i
     PROVIDER_KEY = /\b(?:sk|pk|rk|ghp|gho|ghs|xox[abp]|AKIA)[_-]?[A-Za-z0-9_-]{12,}\b/
     JWT = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/
-    CARD_CANDIDATE = /\b(?:\d[ -]?){12,18}\d\b/
+    CARD_CANDIDATE = /\b(?:4|5[1-5]|2[2-7]|3[47]|6)(?:[ -]?\d){11,17}\b/
     SECRET_ENV_NAME = /PASS|SECRET|TOKEN|API_?KEY|PRIVATE|CREDENTIAL|MASTER_KEY|DATABASE_URL|REDIS_URL/i
     MIN_SECRET_LENGTH = 6
 
