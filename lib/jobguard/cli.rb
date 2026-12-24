@@ -4,14 +4,27 @@ require "jobguard"
 
 module JobGuard
   class CLI
-    DEFAULT_CONFIGS = %w[spec/jobguard/config.rb test/jobguard/config.rb].freeze
-
     COMMANDS = {
       "doctor" => "Check the environment, endpoints, ownership and queue backend",
       "claim" => "Mark empty, disposable test services as owned by this project",
       "capabilities" => "List the scenarios an adapter supports in this bundle",
-      "run" => "Run the scenarios defined in a trusted Ruby file",
+      "run" => "Run the scenarios defined in a trusted Ruby file or a scenario pack",
+      "scenarios" => "List or validate scenario packs",
+      "chaos" => "Run generated combinations of faults against an experiment",
       "compare" => "Run the same file once per adapter and show the differences",
+      "matrix" => "Run the same file once per adapter and show what each backend did",
+      "migrate" => "Assess a move from one adapter to another",
+      "retries" => "Show the declared and the observed retry behaviour of a job",
+      "report" => "Show a saved report in another format",
+      "timeline" => "Show what happened in a saved report, step by step",
+      "diff" => "Compare two saved reports",
+      "drift" => "Run scenarios and compare them with a saved report",
+      "bundle" => "Save the failures of a report as replay files",
+      "replay" => "Run a recorded failure again",
+      "graph" => "Show how jobs, queues and dependencies are connected",
+      "impact" => "Show what depends on a job, queue or dependency",
+      "passport" => "Create, inspect or verify a portable record of a report",
+      "badge" => "Write an SVG badge for a report",
       "cleanup" => "Stop workers and clear queues left behind by crashed runs",
       "init" => "Create a starter configuration file",
       "version" => "Print the JobGuard version"
@@ -27,7 +40,13 @@ module JobGuard
       end
     RUBY
 
+    FILE_COMMANDS = %w[
+      scenarios chaos matrix migrate retries report timeline diff drift bundle replay graph impact passport badge
+    ].freeze
+
     class UsageError < StandardError; end
+
+    attr_reader :out, :err
 
     def self.start(argv, **)
       new(**).call(argv.dup)
@@ -44,13 +63,14 @@ module JobGuard
       return usage(0) if command.nil? || %w[help --help -h].include?(command)
       return version if %w[version --version -v].include?(command)
       raise UsageError, "unknown command #{command.inspect}" unless COMMANDS.key?(command)
+      return Commands.fetch(command).new(self).call(argv) if FILE_COMMANDS.include?(command)
 
       @options = { app: Dir.pwd, format: "text", files: [] }
       return 0 if help_requested?(command, argv)
       raise UsageError, "unexpected argument #{argv.first.inspect}" if argv.any?
 
       public_send(:"command_#{command}")
-    rescue UsageError, OptionParser::ParseError => e
+    rescue UsageError, Project::Missing, OptionParser::ParseError => e
       @err.puts("jobguard: #{e.message}", "Run `jobguard help` for usage.")
       2
     rescue Error => e
@@ -67,9 +87,7 @@ module JobGuard
     end
 
     def command_doctor
-      load_project
-      preflight = Infrastructure::Preflight.new(config: JobGuard.configuration, adapter: adapter)
-      checks = preflight.report
+      checks = project.load!.preflight.report
       emit(
         JSON.pretty_generate("ok" => checks.all?(&:ok?), "adapter" => adapter.name, "checks" => checks.map(&:to_h)),
         (["JobGuard #{VERSION} doctor | #{adapter.name}"] + checks.map do |check|
@@ -80,10 +98,10 @@ module JobGuard
     end
 
     def command_claim
-      load_project
+      project.load!
       Infrastructure::Preflight.verify_opt_in!
       adapter.verify_installed!
-      preflight = Infrastructure::Preflight.new(config: JobGuard.configuration, adapter: adapter)
+      preflight = project.preflight
       preflight.verify_hosts!
       @out.puts("Owner: #{preflight.owner}", *preflight.resources.map { |resource| "  #{resource.description}" })
       unless confirmed?("Claim these services as disposable? Everything in them may be deleted at any time.")
@@ -99,7 +117,7 @@ module JobGuard
     end
 
     def command_capabilities
-      load_project
+      project.load!
       capabilities = adapter.capabilities
       emit(JSON.pretty_generate(capabilities.to_h), capabilities.to_text)
       0
@@ -124,7 +142,6 @@ module JobGuard
 
       require_files!
       output_path if @options[:output]
-      require "jobguard/comparison"
       comparison = Comparison.new(
         adapters: @options[:adapters], arguments: forwarded_arguments, chdir: Dir.pwd, timeout: @options[:timeout] || 600,
         command: [RbConfig.ruby, File.expand_path("../../exe/jobguard", __dir__)]
@@ -135,9 +152,9 @@ module JobGuard
     end
 
     def command_cleanup
-      load_project
+      project.load!
       Infrastructure::Preflight.verify_opt_in!
-      preflight = Infrastructure::Preflight.new(config: JobGuard.configuration, adapter: adapter)
+      preflight = project.preflight
       adapter.verify_installed!
       preflight.verify_hosts!
       preflight.verify_ownership!
@@ -163,6 +180,23 @@ module JobGuard
       Infrastructure::AtomicFile.write(path, CONFIG_TEMPLATE)
       @out.puts("Created #{relative}")
       0
+    end
+
+    def output_path(target = @options[:output])
+      path = File.expand_path(target)
+      raise UsageError, "--output points at a directory" if File.directory?(path)
+
+      path
+    end
+
+    def write_output(report, target = @options[:output])
+      Infrastructure::AtomicFile.write(output_path(target), report)
+    rescue SystemCallError => e
+      raise ReportError, "the report could not be written: #{e.class}"
+    end
+
+    def report_error(error)
+      @err.puts("jobguard: #{error.class}: #{Redactor.scrub(error.message, limit: 2000)}", *error.backtrace.to_a.first(1).map { |line| "  at #{line}" })
     end
 
     private
@@ -210,59 +244,27 @@ module JobGuard
     def add_run_options(options, command)
       options.on("--file PATH", "Scenario file, can be repeated") { |value| @options[:files] << value }
       options.on("--only TEXT", "Only run scenarios whose name contains TEXT") { |value| @options[:only] = value }
+      options.on("--pack NAME", "Run a scenario pack, bound to your job in spec/jobguard/packs/NAME.rb") { |value| @options[:pack] = value } if command == "run"
       options.on("--diagnostics", "Keep run files and show redacted worker log excerpts") { @options[:diagnostics] = true } if command == "run"
       options.on("--output PATH", "Write the report to a file") { |value| @options[:output] = value }
       options.on("--timeout SECONDS", Float, "Time limit for each adapter") { |value| @options[:timeout] = value } if command == "compare"
     end
 
-    def load_project
-      ENV["RAILS_ENV"] = "test" if ENV["RAILS_ENV"].to_s.empty? && ENV["RACK_ENV"].to_s.empty?
-      Infrastructure::Preflight.verify_environment!
-      ENV["JOBGUARD_ADAPTER"] = @options[:adapter] if @options[:adapter]
-      environment = File.join(@options[:app], "config", "environment.rb")
-      require environment if File.file?(environment)
-      load_configuration
-      Infrastructure::Preflight.verify_environment!
-    end
-
-    def load_configuration
-      path = @options[:config] || DEFAULT_CONFIGS.find { |candidate| File.file?(File.join(@options[:app], candidate)) }
-      if path
-        full = File.expand_path(path, @options[:app])
-        raise ConfigurationError, "configuration file #{path} does not exist" unless File.file?(full)
-
-        load(full)
-      end
-      JobGuard.adapter_override = @options[:adapter]&.to_sym
-      JobGuard.enable_diagnostics if @options[:diagnostics]
+    def project
+      @project ||= Project.new(app: @options[:app], config: @options[:config], adapter: @options[:adapter], diagnostics: @options[:diagnostics])
     end
 
     def adapter
-      @adapter ||= begin
-        name = @options[:adapter] || JobGuard.configuration.adapter
-        raise UsageError, "no adapter selected; pass --adapter or set config.adapter" unless name
-
-        Adapters.fetch(name)
-      end
+      project.adapter
     end
 
     def run_scenarios
-      require_files!
-      load_project
-      @options[:files].each { |file| load(scenario_path(file)) }
-      selected = JobGuard.definitions.select { |definition| @options[:only].nil? || definition.name.include?(@options[:only]) }
-      raise UsageError, "no scenario matched; define them with JobGuard.define(\"name\") { ... }" if selected.empty?
+      files = @options[:files]
+      files = [project.pack_binding(@options[:pack])] if @options[:pack] && files.empty?
+      raise UsageError, "pass at least one scenario file with --file" if files.empty?
 
-      selected.map { |definition| run_definition(definition) }
-    end
-
-    def run_definition(definition)
-      definition.run
-    rescue *FATAL
-      raise
-    rescue Exception => e
-      report_error(e)
-      Result.broken(name: definition.name, adapter: adapter.name, config: JobGuard.configuration, error: e)
+      project.define(files)
+      project.run(project.definitions(only: @options[:only], pack: @options[:pack])) { |error| report_error(error) }
     end
 
     def require_files!
@@ -272,29 +274,7 @@ module JobGuard
     end
 
     def scenario_path(file)
-      raise UsageError, "scenario files must be local paths" if file.match?(%r{\A[a-z][a-z0-9+.-]*://}i)
-
-      path = File.expand_path(file)
-      raise UsageError, "scenario file #{file} does not exist" unless File.file?(path)
-
-      path
-    end
-
-    def output_path
-      path = File.expand_path(@options[:output])
-      raise UsageError, "--output points at a directory" if File.directory?(path)
-
-      path
-    end
-
-    def write_output(report)
-      Infrastructure::AtomicFile.write(output_path, report)
-    rescue SystemCallError => e
-      raise ReportError, "the report could not be written: #{e.class}"
-    end
-
-    def report_error(error)
-      @err.puts("jobguard: #{error.class}: #{Redactor.scrub(error.message, limit: 2000)}", *error.backtrace.to_a.first(1).map { |line| "  at #{line}" })
+      Project.scenario_path(file)
     end
 
     def forwarded_arguments
