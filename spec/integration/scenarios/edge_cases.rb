@@ -20,6 +20,11 @@ JobGuard.define("broken probe") do
   JobGuard.scenario(:baseline).job(SafePaymentJob, order.id).expect("broken", equals: 1) { raise "password=hunter2 jane@example.com" }
 end
 
+JobGuard.define("discarded job") do
+  order = DemoFixtures.order
+  JobGuard.scenario(:baseline).job(RefusedPaymentJob, order.id).expect_outcome(:discarded).expect("charges", equals: 0) { DemoFixtures.charges(order) }
+end
+
 JobGuard.define("manual recovery after a kill") do
   order = DemoFixtures.order
   paid(

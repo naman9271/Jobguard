@@ -55,7 +55,7 @@ RSpec.describe "real workers" do
 
         expect(outcome.statuses).to include(
           "job without a retry policy" => "unsupported", "checkpoint that is never reached" => "inconclusive",
-          "broken probe" => "infrastructure_error", "manual recovery after a kill" => "passed"
+          "broken probe" => "infrastructure_error", "discarded job" => "passed", "manual recovery after a kill" => "passed"
         )
         expect(outcome.exit_code).to eq(2)
         expect(outcome.out).not_to match(/hunter2|jane@example\.com/)

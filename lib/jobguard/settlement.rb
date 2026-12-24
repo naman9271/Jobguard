@@ -14,7 +14,7 @@ module JobGuard
       last = log.attempts(handle.id).last
       return retry_seen(handle, observation) if observation.state == :retrying
       return waiting(handle) if retry_after?(log, handle, last)
-      return :failed if observation.state == :failed
+      return discarded?(log, handle, last) ? :discarded : :failed if observation.state == :failed
       return waiting(handle) unless %i[finished absent].include?(observation.state)
 
       gone(log, handle, last, observation)
@@ -31,11 +31,11 @@ module JobGuard
         return observation.state == :finished ? :completed : settle(handle, :lost, window: @session.config.recovery_window_seconds)
       end
 
-      settle(handle, discarded?(log, handle) ? :discarded : :failed, window: @session.config.settle_seconds)
+      settle(handle, discarded?(log, handle, last) ? :discarded : :failed, window: @session.config.settle_seconds)
     end
 
     def never_ran(log, handle, observation)
-      return settle(handle, :discarded, window: @session.config.settle_seconds) if discarded?(log, handle)
+      return settle(handle, :discarded, window: @session.config.settle_seconds) if discarded?(log, handle, nil)
 
       settle(handle, observation.state == :finished ? :discarded : :missing, window: @session.config.recovery_window_seconds)
     end
@@ -53,8 +53,8 @@ module JobGuard
       waiting(handle)
     end
 
-    def discarded?(log, handle)
-      log.for_delivery("job_discarded", handle.id).any?
+    def discarded?(log, handle, last)
+      log.for_delivery("job_discarded", handle.id).any? { |event| last.nil? || event.index > last.started_index }
     end
 
     def waiting(handle)
