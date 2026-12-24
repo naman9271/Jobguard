@@ -113,6 +113,15 @@ RSpec.describe JobGuard::Runner do
     expect(run(wrong, 0).reasons).to eq(["delivery 1 was attempted 3 time(s), expected 2"])
   end
 
+  it "counts every attempt even when the timeline is cut short" do
+    result = run(scenario(:retry_after_failure, ChattyJob).fault(:raise_once, checkpoint: :last_row))
+
+    expect(result).to be_success
+    expect(result.attempts).to eq(2)
+    expect(result.timeline.size).to eq(200)
+    expect(result.limitations.join).to include("first 200 of")
+  end
+
   it "proves overlap or stays inconclusive" do
     met = run(scenario(:concurrent_replay, EffectJob), 2)
     expect(met).to be_success

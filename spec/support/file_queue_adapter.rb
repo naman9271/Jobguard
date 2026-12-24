@@ -116,6 +116,16 @@ class HttpJob < FileQueueJob
   end
 end
 
+class ChattyJob < FileQueueJob
+  retry_on JobGuard::InjectedFault, wait: 0.05.seconds, attempts: 3
+
+  def perform(name)
+    250.times { JobGuard.checkpoint(:row) }
+    Enumerator.new { |rows| rows << JobGuard.checkpoint(:last_row) }.next
+    self.class.effect(name)
+  end
+end
+
 class HangingJob < FileQueueJob
   def perform(_name)
     sleep

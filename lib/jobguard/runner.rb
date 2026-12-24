@@ -32,6 +32,7 @@ module JobGuard
       @inconclusive = false
       @environment_verified = false
       @timeline = []
+      @attempts = 0
     end
 
     def call
@@ -118,7 +119,7 @@ module JobGuard
       Infrastructure::QueryCache.clear
       failures = @session.manifest ? @session.manifest.release_all : []
       failures += verify_teardown
-      failures << remove_run_directory
+      failures << close_run_directory(keep: failures.any?)
       failures.compact!
       failures.each { |failure| record(failure) }
       @cleanup_complete = failures.empty?
@@ -129,19 +130,27 @@ module JobGuard
       @session.supervisor.workers.select(&:alive?).map { |worker| CleanupError.new("worker #{worker.id} still has running processes") }
     end
 
-    def remove_run_directory
+    def close_run_directory(keep:)
       return unless @session.run_dir && File.directory?(@session.run_dir)
 
-      @session.journal&.append("cleanup_completed")
-      @timeline = timeline
-      FileUtils.remove_entry(@session.run_dir) unless @config.diagnostics
+      @session.journal&.append("cleanup_completed") unless keep
+      record_events(@session.journal ? @session.journal.events : [])
+      FileUtils.remove_entry(@session.run_dir) unless keep || @config.diagnostics
       nil
     rescue StandardError => e
       CleanupError.new("could not remove the run directory: #{e.class}")
     end
 
-    def timeline
-      events = @session.journal ? @session.journal.events : []
+    def record_events(events)
+      delivered = @session.deliveries.map(&:id)
+      @attempts = events.count { |event| event.type == "attempt_started" && delivered.include?(event["delivery_id"]) }
+      @timeline = timeline(events)
+      return if events.size <= TIMELINE_LIMIT
+
+      @session.limit("The timeline shows the first #{TIMELINE_LIMIT} of #{events.size} events.")
+    end
+
+    def timeline(events)
       attempts = {}
       deliveries = @session.deliveries.to_h { |handle| [handle.id, handle.ordinal] }
       events.first(TIMELINE_LIMIT).map do |event|
@@ -172,23 +181,21 @@ module JobGuard
       evidence = @session.evidence
       Result.new(
         run_id: @run_id, name: @spec.name, scenario: @spec.scenario.id.to_s, catalogue_id: @spec.scenario.catalogue_id,
-        job_class: @spec.target.class_name, argument_count: argument_count, mode: @spec.scenario.mode(@adapter), adapter: adapter_details,
-        environment: environment_details, configuration: @config.to_h, status: final, job_outcome: @session.job_outcome,
+        job_class: @spec.target.class_name, argument_count: @spec.target.argument_count, mode: @spec.scenario.mode(@adapter), adapter: adapter_details,
+        environment: self.class.environment(@adapter.queue_store), configuration: @config.to_h, status: final, job_outcome: @session.job_outcome,
         expected_outcome: @spec.expected_outcome, optional: @spec.optional, seed: @config.seed,
-        started_at: @started_at.iso8601(3), finished_at: Time.now.utc.iso8601(3),
-        duration_ms: ((Deadline::MONOTONIC.call - @started) * 1000).round,
-        requirements: evidence.requirements, facts: evidence.facts, deliveries: @session.deliveries.size, attempts: attempt_total,
+        **timing,
+        requirements: evidence.requirements, facts: evidence.facts, deliveries: @session.deliveries.size, attempts: @attempts,
         cleanup_complete: @cleanup_complete, assertions: @assertions, violations: evidence.violations,
         limitations: @spec.scenario.limitations + @session.limitations, errors: @errors, timeline: @timeline
       )
     end
 
-    def attempt_total
-      @timeline.count { |event| event["event"] == "attempt_started" && event["delivery"] }
-    end
-
-    def argument_count
-      @spec.target.argument_count
+    def timing
+      {
+        started_at: @started_at.iso8601(3), finished_at: Time.now.utc.iso8601(3),
+        duration_ms: ((Deadline::MONOTONIC.call - @started) * 1000).round
+      }
     end
 
     def adapter_details
@@ -196,13 +203,6 @@ module JobGuard
       { "name" => @adapter.name, "version" => details.version, "edition" => details.edition }
     rescue Error
       { "name" => @adapter.name, "version" => nil, "edition" => nil }
-    end
-
-    def environment_details
-      {
-        "ruby" => RUBY_VERSION, "platform" => RUBY_PLATFORM,
-        "rails" => defined?(::Rails::VERSION::STRING) ? ::Rails::VERSION::STRING : nil, "queue_store" => @adapter.queue_store
-      }
     end
 
     def publish(result)
