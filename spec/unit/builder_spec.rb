@@ -73,6 +73,21 @@ RSpec.describe JobGuard::ScenarioBuilder do
     expect(refusal { builder.timeout(0) }).to include("timeout must be")
   end
 
+  it "refuses values it cannot use" do
+    expect(refusal { builder.job(BuilderJob).job(BuilderJob) }).to include("already has BuilderJob")
+    expect(refusal { builder(:retry_after_failure).fault(:raise_once, checkpoint: :a, attempt: 0) }).to include("attempt must be")
+    expect(refusal { builder(:retry_after_failure).fault(:raise_once, checkpoint: :a, drain: true) }).to include("drain only applies")
+    expect(refusal { builder(:retry_after_failure).fault(:raise_once, checkpoint: :a, error: Class.new(StandardError)) }).to include("named exception class")
+    expect(refusal { builder(:hard_kill).recovery(:magic) }).to include("recovery must be one of")
+    expect(refusal { builder(:dependency_failure).dependency(env: "URL", plan: [503], timeout_hold: 60) }).to include("timeout_hold")
+  end
+
+  it "needs an adapter from somewhere" do
+    JobGuard.reset!
+
+    expect(refusal { builder.job(BuilderJob).expect("x", equals: 1) { 1 }.build }).to include("no adapter selected")
+  end
+
   it "accepts arguments directly or lazily, not both" do
     expect(refusal { builder.job(BuilderJob, 1) { [2] } }).to include("not both")
     expect(builder.job(BuilderJob) { [2] }.expect("x", equals: 1) { 1 }.build.target.arguments).to eq([[2], {}])

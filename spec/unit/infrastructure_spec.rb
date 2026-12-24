@@ -66,6 +66,26 @@ RSpec.describe JobGuard::Infrastructure::WorkerSupervisor do
     Process.wait(outsider)
   end
 
+  it "does not signal a worker that is already gone" do
+    worker = ruby("exit 3")
+    soon.wait_until!(interval: 0.02) { !worker.leader_alive? }
+
+    expect { supervisor.signal(worker, :TERM) }.to raise_error(JobGuard::ProcessOwnershipError, /no longer running/)
+    expect(supervisor.stop(worker, deadline: soon)).to have_attributes(exited: true, exit_status: 3, forced: false)
+  end
+
+  it "still sees and stops workers where /proc is missing" do
+    allow(JobGuard::Infrastructure::ProcessTable).to receive(:linux?).and_return(false)
+    worker = ruby("trap(:TERM) {}; $stdout.sync = true; puts :up; sleep")
+    wait_for_log(worker, "up")
+
+    expect(worker).to be_alive
+    expect(JobGuard::Infrastructure::ProcessTable.running?(worker.pid)).to be(true)
+    expect(JobGuard::Infrastructure::ProcessTable.with_environment("X", "1") + JobGuard::Infrastructure::ProcessTable.holding("/x")).to eq([])
+    expect(supervisor.stop(worker, deadline: soon(0.2))).to have_attributes(exited: false, forced: true, remaining: [])
+    expect(JobGuard::Infrastructure::ProcessTable.running?(worker.pid)).to be(false)
+  end
+
   it "passes arguments without a shell" do
     worker = supervisor.start(id: "w", argv: [RbConfig.ruby, "-e", "puts ARGV", "$(touch pwned); `touch pwned`"], env: {}, chdir: workspace)
     wait_for_log(worker, "$(touch pwned); `touch pwned`")

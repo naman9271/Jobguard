@@ -53,6 +53,15 @@ RSpec.describe JobGuard::Redactor do
     expect(described_class.value(Object.new)).to eq("[REDACTED] Object")
   end
 
+  it "reports symbols, times and numbers without surprises" do
+    expect(described_class.value(:ok)).to eq("ok")
+    expect(described_class.value(Time.utc(2026, 1, 2))).to eq("2026-01-02T00:00:00.000000Z")
+    expect(described_class.value(Rational(1, 2))).to eq("1/2")
+    expect(described_class.value(Class.new.new)).to eq("[REDACTED] anonymous")
+    expect(described_class.deep([1.5, Float::INFINITY, Object.new])).to eq([1.5, "Infinity", "[REDACTED] Object"])
+    expect(described_class.scrub("card 4242 4242 4242 4242, order 4242 4242 4242 4243")).to eq("card [REDACTED], order 4242 4242 4242 4243")
+  end
+
   it "walks nested structures" do
     clean = described_class.deep({ a: ["x@example.com", { b: :ok }] })
 

@@ -52,6 +52,19 @@ RSpec.describe JobGuard::Reporters do
     expect(text).not_to include("bob@example.com")
   end
 
+  it "shows facts and missing evidence in every readable format" do
+    missing = [JobGuard::Evidence::Requirement.new(name: "retry", satisfied: false, detail: "token=abcdef"),
+               JobGuard::Evidence::Requirement.new(name: "pickup", satisfied: false, detail: nil)]
+    facts = { "retry_mechanism" => nil, "worker_exit" => { "signal" => 9, "exit_status" => nil }, "topology" => "shared" }
+    gaps = [result(:inconclusive, requirements: missing, facts: facts)]
+    text = described_class.render("text", gaps)
+
+    expect(text).to include("Retry mechanism: unknown", "Worker exit: signal=9\n", "Topology: shared")
+    expect(text).to include("missing evidence: retry (", "missing evidence: pickup\n")
+    expect(text).not_to include("abcdef")
+    expect(described_class.render("html", gaps)).to include("pickup").and(satisfy { |html| !html.include?("abcdef") })
+  end
+
   it "refuses unknown formats and statuses" do
     expect { described_class.render("pdf", []) }.to raise_error(JobGuard::ConfigurationError)
     expect { result(:great) }.to raise_error(ArgumentError)

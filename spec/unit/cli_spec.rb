@@ -13,8 +13,12 @@ RSpec.describe JobGuard::CLI do
     with_env("FILE_QUEUE_DIR" => FileQueue.directory, "JOBGUARD_ADAPTER" => nil) { example.run }
   end
 
-  def cli(*arguments)
-    described_class.start(arguments, out: out, err: err, input: StringIO.new)
+  def cli(*arguments, input: StringIO.new)
+    described_class.start(arguments, out: out, err: err, input: input)
+  end
+
+  def terminal(answer)
+    StringIO.new(answer).tap { |input| input.define_singleton_method(:tty?) { true } }
   end
 
   def scenario_file(body)
@@ -144,6 +148,30 @@ RSpec.describe JobGuard::CLI do
     File.write(path, "mine")
     expect(cli("init", "--app", workspace, "--yes")).to eq(2)
     expect(File.read(path)).to eq("mine")
+  end
+
+  it "asks in a terminal and takes no for an answer" do
+    expect(cli("init", "--app", workspace, input: terminal("n\n"))).to eq(2)
+    expect(cli("init", "--app", workspace, input: terminal(""))).to eq(2)
+    expect(File).not_to exist(File.join(workspace, "test/jobguard/config.rb"))
+    expect(cli("init", "--app", workspace, input: terminal("Y\n"))).to eq(0)
+    expect(File).to exist(File.join(workspace, "test/jobguard/config.rb"))
+  end
+
+  it "refuses a comparison it cannot make before starting anything" do
+    [%w[--file x.rb], %w[--adapters a,b --format html --file x.rb], %w[--adapters a,b]].each { |arguments| expect(cli("compare", *arguments)).to eq(2) }
+    expect(err.string).to include("needs --adapters", "at least one scenario file")
+  end
+
+  it "explains missing configuration and adapters" do
+    expect(cli("doctor", "--app", workspace, "--config", "nope.rb")).to eq(2)
+    expect(cli("doctor", "--app", workspace)).to eq(2)
+    expect(err.string).to include("configuration file nope.rb does not exist", "no adapter selected")
+  end
+
+  it "has nothing to clean up in a fresh project" do
+    expect(cli("cleanup", "--app", workspace, "--adapter", "file_queue")).to eq(0)
+    expect(out.string).to include("Nothing to clean up")
   end
 
   describe JobGuard::Cleanup do
