@@ -20,7 +20,7 @@ Gem::Specification.new do |spec|
   }
 
   spec.files = Dir.chdir(__dir__) do
-    Dir["lib/**/*.{rb,erb}", "exe/*", "schemas/*.json", "docs/**/*.md", "README.md", "CHANGELOG.md", "LICENSE.txt", "SECURITY.md"]
+    Dir["lib/**/*.{rb,erb,yml}", "exe/*", "schemas/*.json", "docs/**/*.md", "README.md", "CHANGELOG.md", "LICENSE.txt", "SECURITY.md"]
   end
   spec.bindir = "exe"
   spec.executables = ["jobguard"]

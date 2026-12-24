@@ -1,0 +1,26 @@
+name: external_api
+version: 1
+summary: Calls to another service survive its failures
+requires:
+  jobguard: ">= 0.1.0"
+backends: [sidekiq, solid_queue, good_job]
+parameters:
+  url_variable:
+    type: variable
+    summary: the environment variable that holds the service's URL
+limits:
+  timeout_seconds: 60
+scenarios:
+  - id: unavailable
+    title: the operation succeeds after the service was unavailable
+    scenario: dependency_failure
+    dependency: { env: "${url_variable}", plan: [503, 503, ok] }
+  - id: timeout
+    title: the operation succeeds after a timeout
+    scenario: dependency_failure
+    dependency: { env: "${url_variable}", plan: [timeout, ok] }
+  - id: lost-answer
+    title: an operation whose answer got lost is accepted once
+    scenario: dependency_failure
+    idempotent: api
+    dependency: { env: "${url_variable}", plan: [accept_then_drop, ok] }

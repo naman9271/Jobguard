@@ -1,0 +1,18 @@
+name: files
+version: 1
+summary: A file or object is written once and complete
+requires:
+  jobguard: ">= 0.1.0"
+backends: [sidekiq, solid_queue, good_job]
+limits:
+  timeout_seconds: 60
+scenarios:
+  - id: duplicate-delivery
+    title: a file job delivered twice leaves one file
+    scenario: duplicate_replay
+    idempotent: file
+  - id: failure-after-writing
+    title: a file job that fails after writing leaves one file
+    scenario: retry_after_failure
+    idempotent: file
+    fault: { type: raise_once, checkpoint: after_perform }

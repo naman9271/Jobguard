@@ -1,0 +1,27 @@
+name: migration
+version: 1
+summary: The behaviour to compare before moving to another backend
+requires:
+  jobguard: ">= 0.1.0"
+backends: [sidekiq, solid_queue, good_job]
+parameters:
+  attempts:
+    type: integer
+    summary: how often the job should run before it gives up
+limits:
+  timeout_seconds: 90
+scenarios:
+  - id: duplicate-delivery
+    scenario: duplicate_replay
+  - id: retry
+    title: a failed attempt is retried
+    scenario: retry_after_failure
+    fault: { type: raise_once, checkpoint: after_perform }
+  - id: concurrent-delivery
+    scenario: concurrent_replay
+  - id: exhaustion
+    title: retries end after the declared number of attempts
+    scenario: retry_exhaustion
+    fault: { type: raise_always, checkpoint: before_perform }
+    attempts: "${attempts}"
+    outcome: failed

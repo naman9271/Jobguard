@@ -1,0 +1,16 @@
+name: transactions
+version: 1
+summary: Enqueues and writes follow the database transaction
+requires:
+  jobguard: ">= 0.1.0"
+backends: [sidekiq, solid_queue, good_job]
+limits:
+  timeout_seconds: 60
+scenarios:
+  - id: commit
+    title: a job enqueued in a transaction runs after the commit
+    scenario: transaction_commit
+  - id: rollback
+    title: a job enqueued in a rolled back transaction never runs
+    scenario: transaction_rollback
+    outcome: not_enqueued

@@ -1,0 +1,20 @@
+name: workflows
+version: 1
+summary: Every step of a multi-job operation runs as often as it should
+requires:
+  jobguard: ">= 0.1.0"
+backends: [sidekiq, solid_queue, good_job]
+limits:
+  timeout_seconds: 90
+scenarios:
+  - id: normal
+    title: the whole workflow runs once
+    scenario: workflow
+  - id: failure-at-the-end
+    title: a retry of the first job does not start the steps again
+    scenario: workflow
+    fault: { type: raise_once, checkpoint: after_perform }
+  - id: duplicate-delivery
+    title: a second delivery of the first job does not start the steps again
+    scenario: workflow
+    deliveries: { count: 2 }

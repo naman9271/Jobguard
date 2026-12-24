@@ -1,0 +1,18 @@
+name: email
+version: 1
+summary: A message is sent once, whatever happens to the job
+requires:
+  jobguard: ">= 0.1.0"
+backends: [sidekiq, solid_queue, good_job]
+limits:
+  timeout_seconds: 60
+scenarios:
+  - id: duplicate-delivery
+    title: an email job delivered twice sends one message
+    scenario: duplicate_replay
+    idempotent: email
+  - id: failure-after-sending
+    title: an email job that fails after sending does not send again
+    scenario: retry_after_failure
+    idempotent: email
+    fault: { type: raise_once, checkpoint: after_perform }

@@ -1,0 +1,27 @@
+name: webhooks
+version: 1
+summary: An event is delivered despite outages and accepted once
+requires:
+  jobguard: ">= 0.1.0"
+backends: [sidekiq, solid_queue, good_job]
+parameters:
+  url_variable:
+    type: variable
+    summary: the environment variable that holds the receiver's URL
+    default: WEBHOOK_URL
+limits:
+  timeout_seconds: 60
+scenarios:
+  - id: receiver-outage
+    title: a webhook is delivered after an outage
+    scenario: dependency_failure
+    dependency: { env: "${url_variable}", plan: [503, ok] }
+  - id: connection-reset
+    title: a webhook is delivered after a reset connection
+    scenario: dependency_failure
+    dependency: { env: "${url_variable}", plan: [reset, ok] }
+  - id: lost-answer
+    title: a webhook whose answer got lost is accepted once
+    scenario: dependency_failure
+    idempotent: webhook
+    dependency: { env: "${url_variable}", plan: [accept_then_drop, ok] }

@@ -1,0 +1,22 @@
+name: ecommerce
+version: 1
+summary: Orders and stock stay right under duplicates, races and failures
+requires:
+  jobguard: ">= 0.1.0"
+backends: [sidekiq, solid_queue, good_job]
+limits:
+  timeout_seconds: 60
+scenarios:
+  - id: duplicate-delivery
+    title: stock is taken once for a job delivered twice
+    scenario: duplicate_replay
+    idempotent: inventory
+  - id: concurrent-delivery
+    title: stock is taken once by two workers
+    scenario: concurrent_replay
+    idempotent: inventory
+  - id: failure-after-work
+    title: stock is taken once when the job fails at the end
+    scenario: retry_after_failure
+    idempotent: inventory
+    fault: { type: raise_once, checkpoint: after_perform }

@@ -1,0 +1,31 @@
+name: payments
+version: 1
+summary: A charge is accepted once and the local record follows
+requires:
+  jobguard: ">= 0.1.0"
+backends: [sidekiq, solid_queue, good_job]
+parameters:
+  after_charge:
+    type: checkpoint
+    summary: the JobGuard.checkpoint between the charge and the local update
+limits:
+  timeout_seconds: 60
+scenarios:
+  - id: duplicate-delivery
+    title: a payment delivered twice is charged once
+    scenario: duplicate_replay
+    idempotent: payment
+  - id: failure-after-charge
+    title: a failure right after the charge does not charge again
+    scenario: retry_after_failure
+    idempotent: payment
+    fault: { type: raise_once, checkpoint: "${after_charge}" }
+    after: "${after_charge}"
+  - id: failure-before-start
+    title: a failure before the job starts is retried
+    scenario: fault_injection
+    fault: { type: raise_once, checkpoint: before_perform }
+  - id: concurrent-delivery
+    title: two workers with the same payment charge once
+    scenario: concurrent_replay
+    idempotent: payment
