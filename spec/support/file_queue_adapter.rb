@@ -221,6 +221,7 @@ class FileQueueAdapter < JobGuard::Adapters::Base
     runner = Thread.new { execute(claimed) }
     runner.report_on_exception = false
     sleep(0.01) while runner.alive? && !@stopping
+    exit!(0) if @stopping && ENV.key?("FILE_QUEUE_ABANDONS")
     return if runner.join(@stopping ? 0.3 : nil)
 
     runner.kill.join

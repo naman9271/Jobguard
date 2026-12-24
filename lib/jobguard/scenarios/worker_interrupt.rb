@@ -20,10 +20,14 @@ module JobGuard
         grace = Deadline.after(session.config.shutdown_timeout_seconds + session.config.teardown_timeout_seconds, label: "graceful shutdown")
         exited = session.supervisor.wait_exit(worker, grace)
         session.plan.release(fault)
-        stopped = session.supervisor.report(worker, exited, false)
-        session.journal.append("worker_stopped", worker_id: worker.id, exit_status: stopped.exit_status, signal: stopped.signal)
-        session.evidence.record("worker_exit", stopped.to_h)
+        record_exit(session, worker, exited ? held.pid : nil)
         session.evidence.require("the worker shut down after TERM", exited, exited ? nil : "it was still running after #{grace.seconds}s")
+      end
+
+      def record_exit(session, worker, gone_pid)
+        stopped = session.supervisor.report(worker, !gone_pid.nil?, false)
+        session.journal.append("worker_stopped", worker_id: worker.id, exit_status: stopped.exit_status, signal: stopped.signal, gone_pid: gone_pid)
+        session.evidence.record("worker_exit", stopped.to_h)
       end
     end
   end

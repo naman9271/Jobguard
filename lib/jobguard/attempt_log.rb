@@ -50,8 +50,8 @@ module JobGuard
         )
       elsif ENDINGS.key?(event.type)
         close(event)
-      elsif event.type == "worker_killed"
-        @attempts.each_value { |attempt| attempt.state = :abandoned if attempt.running? && attempt.pid == event["killed_pid"] }
+      elsif event["gone_pid"]
+        @attempts.each_value { |attempt| attempt.state = :abandoned if attempt.running? && attempt.pid == event["gone_pid"] }
       end
     end
 

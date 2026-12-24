@@ -23,7 +23,7 @@ module JobGuard
           !worker.owns?(held.pid) && (held.pid != worker.pid || !worker.leader_alive?)
         end
         session.evidence.require("the worker process was killed", gone, gone ? nil : "the process survived SIGKILL")
-        session.journal.append("worker_killed", worker_id: worker.id, killed_pid: held.pid, signal: "KILL")
+        session.journal.append("worker_killed", worker_id: worker.id, gone_pid: held.pid, signal: "KILL")
         session.plan.release(session.plan.faults.first)
       end
     end

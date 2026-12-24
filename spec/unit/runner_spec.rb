@@ -194,6 +194,14 @@ RSpec.describe JobGuard::Runner do
     end
   end
 
+  it "notices a job lost by a graceful stop" do
+    result = with_env("FILE_QUEUE_LOSES_JOBS" => "1", "FILE_QUEUE_ABANDONS" => "1") do
+      run(scenario(:worker_interrupt, OnceJob).fault(:terminate_worker, checkpoint: :after_effect))
+    end
+
+    expect(result).to have_attributes(status: :failed, job_outcome: :lost)
+  end
+
   it "refuses interruptions that were not allowed" do
     careful = config.with(allow_destructive_faults: false)
     result = run(scenario(:hard_kill, OnceJob, settings: careful).fault(:kill_worker, checkpoint: :after_effect))
