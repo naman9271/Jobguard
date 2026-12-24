@@ -2,6 +2,7 @@ require "stringio"
 require "support/file_queue_adapter"
 require "jobguard/cli"
 require "jobguard/cleanup"
+require "json_schemer"
 
 RSpec.describe JobGuard::CLI do
   let(:out) { StringIO.new }
@@ -73,6 +74,45 @@ RSpec.describe JobGuard::CLI do
     expect(JSON.parse(out.string)["results"].map { |item| item["status"] }).to eq(%w[passed failed inconclusive])
     JobGuard.reset!
     expect(run_file(body, "--only", "bad")).to eq(1)
+  end
+
+  it "reports a broken definition without losing the other results" do
+    good = '{ JobGuard.scenario(:baseline).job(EffectJob, "x").expect("e", at_least: 1) { FileQueueJob.effects("x") } }'
+    body = "JobGuard.define('one') #{good}\nJobGuard.define('broken') { raise 'token=abc123456' }\nJobGuard.define('two') #{good}"
+
+    expect(run_file(body, "--format", "json")).to eq(2)
+    report = JSON.parse(out.string)
+    expect(report["results"].map { |item| item["status"] }).to eq(%w[passed infrastructure_error passed])
+    expect(report["results"][1]["errors"].first).to include("category" => "definition", "message" => "token=[REDACTED]")
+    registry = ->(uri) { JSON.parse(File.read(File.expand_path("../../schemas/#{File.basename(uri.path)}", __dir__))) }
+    expect(JSONSchemer.schema(registry.call(URI("x:/report-v1.json")), ref_resolver: registry, format: true).validate(report).to_a).to be_empty
+
+    %w[text junit html].each do |format|
+      JobGuard.reset!
+      expect(run_file(body, "--format", format, "--only", "broken")).to eq(2)
+    end
+    expect(out.string).to include("ERROR: the experiment itself broke", 'classname="jobguard.file_queue.definition"', "not started")
+  end
+
+  it "never lets exit or an unusual exception hide a violated expectation" do
+    code = run_file(<<~RUBY, "--format", "json")
+      JobGuard.define("violated") { JobGuard.scenario(:baseline).job(EffectJob, "x").expect("e", equals: 2) { FileQueueJob.effects("x") } }
+      JobGuard.define("exits in a probe") { JobGuard.scenario(:baseline).job(EffectJob, "y").expect("e", equals: 1) { exit } }
+      JobGuard.define("exits in a definition") { exit }
+      JobGuard.define("odd arguments") { JobGuard.scenario(:baseline).job(EffectJob) { raise Exception, "odd" }.expect("e", equals: 1) { 1 } }
+    RUBY
+
+    expect(code).to eq(2)
+    expect(JSON.parse(out.string)["results"].map { |result| result["status"] }).to eq(%w[failed infrastructure_error infrastructure_error infrastructure_error])
+    expect(run_file("exit")).to eq(2)
+  end
+
+  it "refuses an unusable output path before running anything" do
+    body = 'JobGuard.define("x") { File.write("ran", "") }'
+
+    expect(run_file(body, "--output", workspace)).to eq(2)
+    expect(err.string).to include("points at a directory")
+    expect(File).not_to exist("ran")
   end
 
   it "refuses files without usable scenarios" do

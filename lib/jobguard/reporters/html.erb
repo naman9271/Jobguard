@@ -36,7 +36,7 @@ td.number { font-variant-numeric: tabular-nums; }
 <section aria-labelledby="run-<%= h(result.run_id) %>">
 <h2 id="run-<%= h(result.run_id) %>"><%= h(data["name"]) %></h2>
 <p><span class="status <%= h(result.status) %>"><%= h(label(result)) %></span>
-<span class="muted"><%= h(data["adapter"]["name"]) %> <%= h(data["adapter"]["version"]) %>, <%= h(data["mode"]) %>, <%= h(data["duration_ms"]) %> ms</span></p>
+<span class="muted"><%= h(data["adapter"]["name"]) %> <%= h(data["adapter"]["version"]) %>, <%= h(data["mode"] || "not started") %>, <%= h(data["duration_ms"]) %> ms</span></p>
 <p>Job outcome: <%= h(display(data["job_outcome"])) %>. Deliveries: <%= h(data["evidence"]["deliveries"]) %>. Attempts: <%= h(data["evidence"]["attempts_observed"]) %>. Cleanup: <%= data["evidence"]["cleanup_complete"] ? "complete" : "failed" %>.</p>
 <%- if data["assertions"].any? -%>
 <div class="scroll"><table><caption>Invariants</caption>

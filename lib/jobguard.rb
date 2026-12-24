@@ -36,7 +36,16 @@ require "jobguard/reporters"
 require "jobguard/runner"
 
 module JobGuard
-  Definition = Data.define(:name, :block)
+  Definition = Data.define(:name, :block) do
+    def run
+      built = block.call
+      case built
+      when ScenarioBuilder then built.named(name).run
+      when Result then built
+      else raise DefinitionError, "scenario #{name.inspect} must return JobGuard.scenario(...), got #{built.class}"
+      end
+    end
+  end
 
   class << self
     attr_accessor :worker_runtime, :adapter_override

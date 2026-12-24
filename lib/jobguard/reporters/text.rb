@@ -13,6 +13,8 @@ module JobGuard
       end
 
       def render_one(result)
+        return "#{header(result)}\nName: #{Redactor.scrub(result.name)}\n  #{errors(result).join("\n  ")}\n#{verdict(result)}" unless result.scenario
+
         lines = [header(result), "Scenario: #{result.scenario} / #{result.job_class}"]
         lines << "Name: #{Redactor.scrub(result.name)}" unless result.name == "#{result.scenario} / #{result.job_class}"
         lines << "Run: #{result.run_id} (#{result.duration_ms} ms)"
@@ -25,7 +27,7 @@ module JobGuard
       def header(result)
         adapter = result.adapter
         version = [adapter["name"], adapter["version"], adapter["edition"]].compact.join(" ")
-        "JobGuard #{VERSION} | #{version} | #{result.mode}"
+        ["JobGuard #{VERSION}", version, result.mode || "not started"].join(" | ")
       end
 
       def body(result)
@@ -34,9 +36,13 @@ module JobGuard
         lines.concat(result.assertions.map { |assertion| "#{assertion.passed? ? "ok  " : "FAIL"} #{Redactor.scrub(result.describe(assertion))}" })
         lines.concat(result.violations.map { |violation| "FAIL #{Redactor.scrub(violation)}" })
         lines.concat(missing(result))
-        lines.concat(result.errors.map { |error| "#{error["category"]}: #{Redactor.scrub(error["message"], limit: 2000)} (#{error["class"]})" })
+        lines.concat(errors(result))
         lines.concat(result.limitations.map { |limitation| "note: #{limitation}" })
         lines << "Cleanup: #{result.cleanup_complete ? "complete" : "FAILED"}"
+      end
+
+      def errors(result)
+        result.errors.map { |error| "#{error["category"]}: #{Redactor.scrub(error["message"], limit: 2000)} (#{error["class"]})" }
       end
 
       def missing(result)

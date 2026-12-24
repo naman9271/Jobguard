@@ -11,6 +11,17 @@ module JobGuard
     attr_reader(*ATTRIBUTES)
     attr_accessor :report_path
 
+    def self.broken(name:, adapter:, config:, error:)
+      now = Time.now.utc.iso8601(3)
+      category = error.is_a?(Error) ? error.category : "definition"
+      new(
+        run_id: Runner.generate_run_id, name: name, adapter: { "name" => adapter, "version" => nil, "edition" => nil },
+        environment: Runner.environment(nil), configuration: config.to_h, status: Status::INFRASTRUCTURE_ERROR, optional: false, seed: config.seed,
+        started_at: now, finished_at: now, duration_ms: 0, requirements: [], facts: {}, deliveries: 0, attempts: 0, cleanup_complete: true,
+        assertions: [], violations: [], limitations: [], errors: [{ "category" => category }.merge(Redactor.error(error))], timeline: []
+      )
+    end
+
     def initialize(**attributes)
       unknown = attributes.keys - ATTRIBUTES
       raise ArgumentError, "unknown result attributes: #{unknown.join(", ")}" if unknown.any?

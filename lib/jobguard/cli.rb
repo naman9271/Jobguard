@@ -56,11 +56,13 @@ module JobGuard
     rescue Error => e
       @err.puts("jobguard: #{Redactor.scrub(e.message, limit: 2000)}")
       2
-    rescue StandardError, ScriptError => e
-      @err.puts("jobguard: #{e.class}: #{Redactor.scrub(e.message, limit: 2000)}", *e.backtrace.to_a.first(1).map { |line| "  at #{line}" })
-      2
     rescue Interrupt
       @err.puts("jobguard: interrupted; owned workers were stopped")
+      2
+    rescue *FATAL
+      raise
+    rescue Exception => e
+      report_error(e)
       2
     end
 
@@ -99,22 +101,21 @@ module JobGuard
     def command_capabilities
       load_project
       capabilities = adapter.capabilities
-      emit(JSON.pretty_generate(capabilities.to_h), capabilities_text(capabilities))
+      emit(JSON.pretty_generate(capabilities.to_h), capabilities.to_text)
       0
     end
 
     def command_run
+      output_path if @options[:output]
       results = run_scenarios
       report = Reporters.render(@options[:format], results)
       if @options[:output]
-        Infrastructure::AtomicFile.write(output_path, report)
+        write_output(report)
         @out.puts("Report written to #{@options[:output]}")
       else
         @out.write(report)
       end
       Status.exit_code_for(results)
-    rescue SystemCallError => e
-      raise ReportError, "the report could not be written: #{e.class}"
     end
 
     def command_compare
@@ -122,13 +123,14 @@ module JobGuard
       raise UsageError, "compare writes text or json" unless %w[text json].include?(@options[:format])
 
       require_files!
+      output_path if @options[:output]
       require "jobguard/comparison"
       comparison = Comparison.new(
         adapters: @options[:adapters], arguments: forwarded_arguments, chdir: Dir.pwd, timeout: @options[:timeout] || 600,
         command: [RbConfig.ruby, File.expand_path("../../exe/jobguard", __dir__)]
       ).call
       report = comparison.render(@options[:format])
-      @options[:output] ? Infrastructure::AtomicFile.write(output_path, report) : @out.write(report)
+      @options[:output] ? write_output(report) : @out.write(report)
       comparison.exit_code
     end
 
@@ -255,12 +257,12 @@ module JobGuard
     end
 
     def run_definition(definition)
-      built = definition.block.call
-      case built
-      when ScenarioBuilder then built.named(definition.name).run
-      when Result then built
-      else raise DefinitionError, "scenario #{definition.name.inspect} must return JobGuard.scenario(...), got #{built.class}"
-      end
+      definition.run
+    rescue *FATAL
+      raise
+    rescue Exception => e
+      report_error(e)
+      Result.broken(name: definition.name, adapter: adapter.name, config: JobGuard.configuration, error: e)
     end
 
     def require_files!
@@ -285,6 +287,16 @@ module JobGuard
       path
     end
 
+    def write_output(report)
+      Infrastructure::AtomicFile.write(output_path, report)
+    rescue SystemCallError => e
+      raise ReportError, "the report could not be written: #{e.class}"
+    end
+
+    def report_error(error)
+      @err.puts("jobguard: #{error.class}: #{Redactor.scrub(error.message, limit: 2000)}", *error.backtrace.to_a.first(1).map { |line| "  at #{line}" })
+    end
+
     def forwarded_arguments
       arguments = @options[:files].flat_map { |file| ["--file", scenario_path(file)] }
       arguments.push("--app", @options[:app])
@@ -303,15 +315,6 @@ module JobGuard
 
     def emit(json, text)
       @out.puts(@options[:format] == "json" ? json : text)
-    end
-
-    def capabilities_text(capabilities)
-      title = [capabilities.adapter, capabilities.version, capabilities.edition].compact.join(" ")
-      lines = ["#{title} (#{capabilities.tested_version? ? "tested version" : "not a tested version"})"]
-      capabilities.entries.each do |entry|
-        lines << "  #{entry.supported? ? "yes" : "no "} #{entry.scenario}#{" — #{entry.note}" if entry.note}"
-      end
-      lines.join("\n")
     end
 
     def version

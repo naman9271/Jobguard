@@ -64,6 +64,9 @@ Naming/PredicateMethod:
 
 Lint/RescueException:
   Exclude:
+    - "lib/jobguard/assertions/probe.rb"
+    - "lib/jobguard/cli.rb"
+    - "lib/jobguard/runner.rb"
     - "lib/jobguard/worker/runtime.rb"
 
 Lint/EmptyBlock:

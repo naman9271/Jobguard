@@ -51,6 +51,12 @@ module JobGuard
       Scenarios.ids.map { |id| self[id] }
     end
 
+    def to_text
+      lines = ["#{[adapter, version, edition].compact.join(" ")} (#{tested_version? ? "tested version" : "not a tested version"})"]
+      entries.each { |entry| lines << "  #{entry.supported? ? "yes" : "no "} #{entry.scenario}#{" — #{entry.note}" if entry.note}" }
+      lines.join("\n")
+    end
+
     def to_h
       {
         "adapter" => adapter.to_s,

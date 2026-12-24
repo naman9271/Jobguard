@@ -24,7 +24,7 @@ module JobGuard
         at_least: ->(actual, expected) { actual >= expected },
         at_most: ->(actual, expected) { actual <= expected },
         between: ->(actual, expected) { expected.cover?(actual) },
-        satisfies: ->(actual, expected) { expected.call(actual) ? true : false }
+        satisfies: ->(actual, expected) { expected.call(actual) }
       }.freeze
 
       attr_reader :name, :comparator, :expected
@@ -47,12 +47,14 @@ module JobGuard
       def evaluate(observations, timeout:)
         actual, passed = Timeout.timeout(timeout) do
           value = @block.arity.zero? ? @block.call : @block.call(observations)
-          [value, COMPARATORS.fetch(comparator).call(value, expected)]
+          [value, COMPARATORS.fetch(comparator).call(value, expected) ? true : false]
         end
         Assertion.new(name: name, comparator: comparator, expected: reported_expectation, actual: actual, passed: passed)
-      rescue Timeout::Error
-        raise ProbeError, "probe #{name.inspect} did not finish within #{timeout.round(1)}s"
-      rescue StandardError, NotImplementedError => e
+      rescue *FATAL
+        raise
+      rescue Exception => e
+        raise ProbeError, "probe #{name.inspect} did not finish within #{timeout.round(1)}s" if e.instance_of?(Timeout::Error)
+
         raise ProbeError, "probe #{name.inspect} raised #{e.class}: #{Redactor.scrub(e.message, limit: 300)}"
       end
 

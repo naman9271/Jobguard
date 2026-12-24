@@ -1,4 +1,5 @@
 require "support/file_queue_adapter"
+require "rspec/expectations"
 require "json_schemer"
 
 RSpec.describe JobGuard::Runner do
@@ -208,6 +209,15 @@ RSpec.describe JobGuard::Runner do
 
     expect(result).to be_inconclusive
     expect(result.assertions.first).to be_passed
+  end
+
+  it "keeps a result when a probe raises something that is not a StandardError" do
+    [-> { require "no/such/file" }, -> { raise RSpec::Expectations::ExpectationNotMetError, "nope" }].each do |probe|
+      result = scenario(:baseline, EffectJob).expect("broken", equals: 1) { probe.call }.run
+
+      expect(result).to be_infrastructure_error
+      expect(result.errors.first["category"]).to eq("probe")
+    end
   end
 
   it "classifies a broken probe as infrastructure" do

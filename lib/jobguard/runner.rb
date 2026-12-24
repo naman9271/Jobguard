@@ -11,6 +11,13 @@ module JobGuard
       "#{Time.now.utc.strftime("%Y%m%d%H%M%S")}-#{SecureRandom.hex(5)}"
     end
 
+    def self.environment(queue_store)
+      {
+        "ruby" => RUBY_VERSION, "platform" => RUBY_PLATFORM,
+        "rails" => defined?(::Rails::VERSION::STRING) ? ::Rails::VERSION::STRING : nil, "queue_store" => queue_store
+      }
+    end
+
     attr_reader :lifecycle
 
     def initialize(spec, config:, adapter: nil)
@@ -95,7 +102,9 @@ module JobGuard
     rescue InconclusiveError => e
       @inconclusive = true
       record(e)
-    rescue StandardError, NotImplementedError => e
+    rescue *FATAL
+      raise
+    rescue Exception => e
       record(e)
     end
 

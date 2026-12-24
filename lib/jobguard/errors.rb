@@ -1,4 +1,8 @@
+require "timeout"
+
 module JobGuard
+  FATAL = [SignalException, NoMemoryError, (Timeout::ExitException if defined?(Timeout::ExitException))].compact.freeze
+
   class Error < StandardError
     def category
       "infrastructure"

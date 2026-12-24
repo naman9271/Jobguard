@@ -19,7 +19,7 @@ module JobGuard
       end
 
       def testcase(result)
-        attributes = { classname: "jobguard.#{result.adapter["name"]}.#{result.scenario}", name: Redactor.scrub(result.name),
+        attributes = { classname: "jobguard.#{result.adapter["name"]}.#{result.scenario || "definition"}", name: Redactor.scrub(result.name),
                        time: seconds(result.duration_ms) }
         "<testcase#{format_attributes(attributes)}>#{outcome(result)}</testcase>\n"
       end
