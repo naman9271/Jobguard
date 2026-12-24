@@ -1,0 +1,148 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  REDIS_URL: redis://127.0.0.1:6379/0
+  POSTGRES_HOST: 127.0.0.1
+  POSTGRES_PORT: "5432"
+
+jobs:
+  unit:
+    name: unit, Ruby ${{ matrix.ruby }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ["3.3", "3.4", "4.0"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973
+        with:
+          ruby-version: ${{ matrix.ruby }}
+          bundler-cache: true
+      - run: bundle exec rake lint
+        if: matrix.ruby == '3.4'
+      - run: bundle exec rake coverage
+      - run: gem build jobguard.gemspec --strict
+
+  smoke:
+    name: smoke, ${{ matrix.adapter }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        adapter: [sidekiq, solid_queue, good_job]
+    services: &services
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 2s --health-retries 30
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: jobguard
+          POSTGRES_PASSWORD: jobguard
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U jobguard" --health-interval 2s --health-retries 30
+    env:
+      RAILS_ENV: test
+      JOBGUARD_ENABLED: "1"
+      JOBGUARD_ADAPTER: ${{ matrix.adapter }}
+    defaults:
+      run:
+        working-directory: examples/rails_demo
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+          working-directory: examples/rails_demo
+      - run: bin/setup
+      - run: bundle exec jobguard doctor
+      - run: bundle exec rspec spec/reliability
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: reports-${{ matrix.adapter }}
+          path: examples/rails_demo/tmp/jobguard/*.json
+          retention-days: 7
+          if-no-files-found: ignore
+
+  offline:
+    name: demo without internet access
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: env UID="$(id -u)" GID="$(id -g)" docker compose --profile dev build dev
+      - run: docker compose run --rm -T dev examples/rails_demo/bin/setup
+      - run: >-
+          docker compose run --rm -T -e RAILS_ENV=test -e JOBGUARD_ENABLED=1 -w /work/examples/rails_demo offline
+          bundle exec jobguard run --adapter sidekiq --file spec/jobguard/safe_scenarios.rb
+
+  full:
+    name: full, ${{ matrix.name }}
+    if: github.event_name != 'pull_request'
+    needs: [unit, smoke]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: reference
+            ruby: "3.4"
+          - name: oldest
+            ruby: "3.3"
+            rails: "8.0.0"
+            sidekiq: "7.3.10"
+            solid_queue: "1.1.0"
+            good_job: "4.0.0"
+          - name: newest Ruby
+            ruby: "4.0"
+    services: *services
+    env:
+      RAILS_VERSION: ${{ matrix.rails || '8.1.0' }}
+      SIDEKIQ_VERSION: ${{ matrix.sidekiq || '8.1' }}
+      SOLID_QUEUE_VERSION: ${{ matrix.solid_queue || '1.7' }}
+      GOOD_JOB_VERSION: ${{ matrix.good_job || '4.24' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973
+        with:
+          ruby-version: ${{ matrix.ruby }}
+          bundler-cache: true
+      - run: rm examples/rails_demo/Gemfile.lock
+        if: matrix.rails
+      - run: bundle exec rake demo
+      - run: bundle exec rake spec:integration
+      - run: bundle exec rake spec:acceptance
+      - run: bundle exec rake benchmark RUNS=5

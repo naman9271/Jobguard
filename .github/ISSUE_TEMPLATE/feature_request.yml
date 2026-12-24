@@ -1,0 +1,19 @@
+name: Idea
+description: Suggest a scenario, a backend or an improvement
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Which bug or situation would this have caught?
+      description: A real example helps more than a general idea.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to have?
+  - type: input
+    id: backend
+    attributes:
+      label: Queue backend and version

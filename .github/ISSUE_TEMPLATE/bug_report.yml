@@ -1,0 +1,30 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: A small job and scenario that show it
+      render: ruby
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Text or JSON report
+      description: Reports are masked, but please check for private data before pasting.
+      render: text
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: JobGuard, Ruby, Rails, queue backend, operating system
+    validations:
+      required: true
