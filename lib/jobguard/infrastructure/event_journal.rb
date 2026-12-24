@@ -54,7 +54,7 @@ module JobGuard
       end
 
       def events(type = nil)
-        parsed = File.foreach(path).with_index.filter_map { |line, index| parse(line, index) }
+        parsed = File.foreach(path, encoding: Encoding::UTF_8).with_index.filter_map { |line, index| parse(line, index) }
         type ? parsed.select { |event| event.type == type } : parsed
       end
 

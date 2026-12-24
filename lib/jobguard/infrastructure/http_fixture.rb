@@ -130,7 +130,7 @@ module JobGuard
           name, value = line.split(":", 2)
           headers[name.strip.downcase] = value.to_s.strip
         end
-        [verb, target.to_s.split("?").first, headers]
+        [verb, target.to_s.split("?").first.to_s.dup.force_encoding(Encoding::UTF_8).scrub("?"), headers]
       end
 
       def record(verb, path, key)
