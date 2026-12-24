@@ -77,6 +77,16 @@ class BrokenJob < FileQueueJob
   end
 end
 
+class ChainedJob < FileQueueJob
+  retry_on ArgumentError, JobGuard::InjectedFault, wait: 0.05.seconds, attempts: 2
+
+  def perform(name)
+    raise ArgumentError if executions == 1
+
+    self.class.effect(name)
+  end
+end
+
 class DiscardingJob < FileQueueJob
   discard_on ArgumentError
 

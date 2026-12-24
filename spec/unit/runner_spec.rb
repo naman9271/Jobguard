@@ -113,6 +113,29 @@ RSpec.describe JobGuard::Runner do
     expect(run(wrong, 0).reasons).to eq(["delivery 1 was attempted 3 time(s), expected 2"])
   end
 
+  it "does not call a single failure an exhausted retry policy" do
+    single = -> { scenario(:retry_exhaustion, BrokenJob).fault(:raise_always, checkpoint: :before_perform) }
+
+    expect(run(single.call, 0)).to be_unsupported
+    expect(run(single.call.expect_attempts(1), 0)).to be_success
+  end
+
+  it "does not count the faulted attempt as its own retry" do
+    result = run(scenario(:retry_after_failure, BrokenJob, "raise").fault(:raise_once, checkpoint: :before_perform, attempt: 2))
+    expect(result).to be_inconclusive
+
+    last = scenario(:retry_after_failure, ChainedJob).fault(:raise_once, checkpoint: :after_perform, attempt: 2).expect_outcome(:failed)
+    expect(run(last)).to be_unsupported
+  end
+
+  it "stops when the worker cannot load the requested error" do
+    stub_const("OnlyHereError", Class.new(StandardError))
+    result = run(scenario(:retry_after_failure, EffectJob).fault(:raise_once, checkpoint: :after_effect, error: OnlyHereError), 2)
+
+    expect(result).to be_infrastructure_error
+    expect(result.reasons.first).to include("the worker does not know OnlyHereError")
+  end
+
   it "counts every attempt even when the timeline is cut short" do
     result = run(scenario(:retry_after_failure, ChattyJob).fault(:raise_once, checkpoint: :last_row))
 

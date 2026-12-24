@@ -84,6 +84,12 @@ module JobGuard
         )
       end
 
+      def require_known_error(faults)
+        return if faults.none? { |event| event["unknown_error"] }
+
+        raise ConfigurationError, "the worker does not know #{spec.fault.error_class}; define it in a file your application loads"
+      end
+
       def deliver_and_settle(session)
         handle = session.deliver
         session.settle(handle)

@@ -23,13 +23,17 @@ module JobGuard
         return meet(fault, attempt) if fault.type == "barrier"
         return unless @plan.claim(fault)
 
-        @journal.append("fault_triggered", fault: fault.type, fault_id: fault.id, checkpoint: fault.checkpoint, **identity(attempt))
-        fault.hold? ? hold(fault, attempt) : raise_fault(fault)
+        error = error_for(fault)
+        @journal.append("fault_triggered", fault: fault.type, fault_id: fault.id, checkpoint: fault.checkpoint, unknown_error: error.nil?, **identity(attempt))
+        return hold(fault, attempt) if fault.hold?
+
+        raise error || InjectedFault, "JobGuard injected fault at #{fault.checkpoint}"
       end
 
-      def raise_fault(fault)
-        error = fault.error_class ? Object.const_get(fault.error_class) : InjectedFault
-        raise error, "JobGuard injected fault at #{fault.checkpoint}"
+      def error_for(fault)
+        fault.error_class ? Object.const_get(fault.error_class) : InjectedFault
+      rescue NameError
+        nil
       end
 
       def hold(fault, attempt)
