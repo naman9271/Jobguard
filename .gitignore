@@ -1,0 +1,15 @@
+/.bundle/
+/coverage/
+/Gemfile.lock
+/pkg/
+/vendor/
+/examples/rails_demo/vendor/
+/tmp/
+*.gem
+.env
+.env.*
+/examples/rails_demo/.bundle/
+/examples/rails_demo/log/
+/examples/rails_demo/tmp/
+.rspec_status
+/examples/rails_demo/db/queue_schema.rb

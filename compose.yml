@@ -3,6 +3,7 @@ name: jobguard
 services:
   redis:
     image: redis:7-alpine
+    networks: [default, offline]
     command: ["redis-server", "--save", "", "--appendonly", "no"]
     ports:
       - "127.0.0.1:${JOBGUARD_REDIS_PORT:-6399}:6379"
@@ -16,6 +17,7 @@ services:
 
   postgres:
     image: postgres:17-alpine
+    networks: [default, offline]
     environment:
       POSTGRES_USER: jobguard
       POSTGRES_PASSWORD: jobguard
@@ -30,7 +32,7 @@ services:
       timeout: 3s
       retries: 60
 
-  dev:
+  dev: &dev
     profiles: ["dev"]
     build:
       context: docker
@@ -56,6 +58,13 @@ services:
     working_dir: /work
     command: ["bash"]
 
+  offline:
+    <<: *dev
+    networks: [offline]
+
+networks:
+  offline:
+    internal: true
+
 volumes:
   bundle:
-    name: "jobguard-bundle-ruby-${RUBY_VERSION:-3.4}"
