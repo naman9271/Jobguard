@@ -5,6 +5,7 @@ gem "pg", "~> 1.5"
 gem "rails", "~> #{ENV.fetch("RAILS_VERSION", "8.1.0")}"
 gem "sidekiq", "~> #{ENV.fetch("SIDEKIQ_VERSION", "8.1")}"
 gem "solid_queue", "~> #{ENV.fetch("SOLID_QUEUE_VERSION", "1.7")}"
+gem "sqlite3", ">= 2.1"
 
 group :test do
   gem "jobguard", path: ENV.fetch("JOBGUARD_PATH", "../..")

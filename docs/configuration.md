@@ -51,4 +51,5 @@ Longer windows make a scenario slower and its evidence stronger. They never turn
 |---|---|---|
 | `artifacts_dir` | `"tmp/jobguard"` | Where reports and run directories go. Must be a directory of its own. |
 | `write_reports` | `true` | Write one JSON file per scenario. |
+| `redact` | `[]` | Extra patterns to mask in reports and output, such as `[/CUST-\d+/]`. |
 | `diagnostics` | `false` | Keep the run directory and add a masked excerpt of the worker log. |

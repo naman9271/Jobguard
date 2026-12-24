@@ -59,6 +59,17 @@ jobs:
 - Upload the reports, not the run directory or worker logs.
 - Do not wrap the command in a retry. If a scenario is sometimes `inconclusive`, raise its timeout or fix the cause.
 
+## Compare with the main branch
+
+Keep a JSON report of the main branch, for example as an artifact, and fail only on what got worse:
+
+```bash
+bundle exec jobguard drift --adapter sidekiq --baseline baseline.json \
+  --scenario spec/jobguard/payment_scenarios.rb --save current.json
+```
+
+See [saved reports](saved-reports.md#what-changed-since-last-time) for the exit codes.
+
 ## Reading the result
 
 JUnit output maps `failed` to a failure, optional unsupported scenarios to skips, and everything else that did not pass to an error.

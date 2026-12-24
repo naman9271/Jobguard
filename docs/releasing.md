@@ -16,11 +16,11 @@ For maintainers.
 1. Check that the nightly CI run on `main` is green for every tuple in [adapter support](adapter-support.md). Update the tuples and `TESTED_VERSIONS` if they moved.
 2. Set the version in `lib/jobguard/version.rb` and date the entry in `CHANGELOG.md`. List known limitations.
 3. Run `bundle exec rake spec:acceptance` and `bundle exec rake benchmark` from a clean checkout. The benchmark must report no unexpected results.
-4. Look at what goes into the package: `gem build jobguard.gemspec && tar tf jobguard-*.gem && gem spec jobguard-*.gem files`.
-5. Merge, then tag the merge commit: `git tag v0.1.0 && git push origin v0.1.0`.
-6. Approve the `release` environment when the checks are green. The workflow builds, publishes and prints the checksum.
+4. Run `gem exec bundler-audit check --update`. Look at what goes into the package: `gem build jobguard.gemspec && tar tf jobguard-*.gem && gem spec jobguard-*.gem files`.
+5. Merge, then tag the merge commit: `git tag v0.1.0.beta1 && git push origin v0.1.0.beta1`, with the version you set.
+6. Approve the `release` environment when the checks are green. The workflow builds, publishes with a signed attestation, and keeps the gem and its `SHA256SUMS` as a build artifact.
 7. Install the published gem in a fresh app and run the quickstart against it.
-8. Publish the GitHub release with the changelog entry.
+8. Publish the GitHub release with the changelog entry. Mark a beta as a pre-release.
 
 ## Do not release when
 

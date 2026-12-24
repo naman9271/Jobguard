@@ -34,6 +34,10 @@ Something required `sidekiq/testing` or called `Sidekiq.testing!`. Call `Sidekiq
 
 The test runs inside a transactional fixture. Tag the RSpec group with `:jobguard` or include `JobGuard::MinitestAssertions`.
 
+## "database is locked" with SQLite
+
+The test process, the worker and the queue write to the same files. Keep `timeout: 5000` in `config/database.yml`, as Rails generates it, so that they wait for each other.
+
 ## The job raises RecordNotFound
 
 The fixture was not committed, or was created in another database than the worker uses. Create records before calling `.run`, outside any transaction.
@@ -56,7 +60,7 @@ Check the spelling and that the code path runs. Checkpoints inside threads start
 
 ## Inconclusive: "no retry was observed in time"
 
-The retry delay is longer than the scenario timeout. Use a short `wait:` in the job under test or raise `.timeout`. Sidekiq's own retries start after 15 seconds or more. With Sidekiq 7.3.9 or older, check that `connection_pool` is below version 3 in your lockfile. Newer versions stop Sidekiq's scheduler thread, so scheduled jobs and retries never run, in production as well. Sidekiq 7.3.10 sets the right limit. If `retry_on` moves the job to another queue, the worker does not see it. `retry_queue` on a native Sidekiq job is handled, but on an Active Job class it has the same effect.
+The retry delay is longer than the scenario timeout. Use a short `wait:` in the job under test or raise `.timeout`. Sidekiq's own retries start after 15 seconds or more. With Sidekiq 7.3.9 or older, check that `connection_pool` is below version 3 in your lockfile. Newer versions stop Sidekiq's scheduler thread, so scheduled jobs and retries never run, in production as well. Sidekiq 7.3.10 sets the right limit.
 
 ## Inconclusive: "the attempts never met"
 
@@ -72,7 +76,23 @@ A checkpoint sits in a loop that runs thousands of times, or the job retries wit
 
 ## Child jobs do not run
 
-The worker only listens to the queue of the current run. Jobs that your job enqueues go to their usual queues and stay there. Test them with their own scenario, and clear those queues yourself.
+Only the [`workflow`](scenario-catalogue.md#workflow) scenario runs the jobs that your job enqueues. In every other scenario they are recorded, stay in their queue and are removed at the end. The report mentions them.
+
+## Workflow: "the origin of every step is known"
+
+A step was enqueued by something that JobGuard cannot connect to a job of the run, such as a separate process. Enqueue it from the job, or from a thread that the job starts.
+
+## "the worker ran only jobs of this run"
+
+Something enqueued a job into the queue of the run, or the worker found a job of someone else. Use a Redis or database that nothing else uses during the run.
+
+## Inconclusive: "the work was repeated"
+
+Only one attempt got as far as the effect. Put the fault after the effect, for example at `:after_perform`. If your own checkpoint comes right after the effect, say so with `check.after(:after_charge)`. If a local server received the effect, name its path with `check.path("/charges")`. See [idempotency](scenario-catalogue.md#idempotency).
+
+## Cleanup says that a run is active
+
+Another `jobguard` process is still using that run. Wait for it or stop it.
 
 ## GoodJob takes long after a hard kill
 

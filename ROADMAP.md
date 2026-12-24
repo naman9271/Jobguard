@@ -4,7 +4,6 @@ No dates, because this depends on who uses it.
 
 ## Before publishing 0.1
 
-- Human review of the code
 - Trademark check for the name
 - Someone who did not write the quickstart follows it
 

@@ -34,7 +34,7 @@ Only run one real-worker suite at a time. They share the demo databases.
 - Changes to preflight, cleanup or signals need a test showing that the unsafe case is refused.
 - Do not make a timing problem go away with a retry or a sleep. Find the event to wait for.
 - Update the docs and the changelog if users will notice.
-- Say so in the pull request if you used AI tools, and make sure you can explain every line. See [AI_USAGE.md](AI_USAGE.md).
+- Make sure you can explain every line you submit.
 
 Code follows [.rubocop.yml](.rubocop.yml). The project prefers clear names over code comments.
 

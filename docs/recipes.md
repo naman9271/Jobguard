@@ -102,6 +102,39 @@ JobGuard.scenario(:transaction_commit)
         .run
 ```
 
+## An order that several jobs handle
+
+**Risk:** the first job fails after it enqueued the others, and its retry enqueues them again.
+
+**Pattern:** record which steps were started, in the same transaction as the work.
+
+```ruby
+JobGuard.scenario(:workflow)
+        .job(FulfilOrderJob, order.id)
+        .fault(:raise_once, checkpoint: :after_perform)
+        .workflow do |flow|
+          flow.step PackItemJob, times: 3, from: FulfilOrderJob
+          flow.step ShipOrderJob, from: PackItemJob
+        end
+        .expect("parcels", equals: 3) { Parcel.where(order: order).count }
+        .run
+```
+
+## Retries that run out
+
+**Risk:** the job gives up halfway, and nobody notices that the order is neither paid nor cancelled.
+
+```ruby
+JobGuard.scenario(:retry_exhaustion)
+        .job(LimitedRetryJob, order.id)
+        .fault(:raise_always, checkpoint: :before_update)
+        .expect_attempts(3)
+        .expect("order state", equals: "pending") { order.reload.state }
+        .run
+```
+
+`jobguard retries --job LimitedRetryJob` shows which rules apply to a job.
+
 ## Changing the queue backend
 
-Run the same scenario file on both backends with `jobguard compare`. The [migration guide](migration.md) explains how to read the result.
+Run the same scenario file on both backends with `jobguard migrate assess`. The [migration guide](migration.md) explains how to read the result.

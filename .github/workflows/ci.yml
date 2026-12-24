@@ -43,6 +43,38 @@ jobs:
       - run: bundle exec rake coverage
       - run: gem build jobguard.gemspec --strict
 
+  audit:
+    name: known vulnerabilities and static analysis
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973
+        with:
+          ruby-version: "3.4"
+      - run: gem install bundler-audit:0.9.3 brakeman:8.1.1 --no-document
+      - run: bundler-audit check --update
+        working-directory: examples/rails_demo
+      - run: brakeman --quiet --no-pager --force examples/rails_demo
+
+  macos:
+    name: unit on macOS, informational
+    if: github.event_name != 'pull_request'
+    runs-on: macos-15
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+      - run: bundle exec rake spec:unit
+
   smoke:
     name: smoke, ${{ matrix.adapter }}
     runs-on: ubuntu-24.04
@@ -109,9 +141,9 @@ jobs:
   full:
     name: full, ${{ matrix.name }}
     if: github.event_name != 'pull_request'
-    needs: [unit, smoke]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    needs: [unit, smoke, audit]
+    runs-on: ${{ matrix.os || 'ubuntu-24.04' }}
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -126,6 +158,9 @@ jobs:
             good_job: "4.0.0"
           - name: newest Ruby
             ruby: "4.0"
+          - name: arm64
+            ruby: "3.4"
+            os: ubuntu-24.04-arm
     services: *services
     env:
       RAILS_VERSION: ${{ matrix.rails || '8.1.0' }}
@@ -143,6 +178,15 @@ jobs:
       - run: rm examples/rails_demo/Gemfile.lock
         if: matrix.rails
       - run: bundle exec rake demo
+      - name: measure coverage in worker processes too
+        if: matrix.name == 'reference'
+        run: |
+          echo "JOBGUARD_COVERAGE_DIR=$RUNNER_TEMP/coverage" >> "$GITHUB_ENV"
+          echo "RUBYOPT=-r$GITHUB_WORKSPACE/script/coverage_probe.rb" >> "$GITHUB_ENV"
+      - run: bundle exec rake spec:unit
       - run: bundle exec rake spec:integration
       - run: bundle exec rake spec:acceptance
+      - name: check combined coverage
+        if: matrix.name == 'reference'
+        run: env -u RUBYOPT ruby script/coverage_report.rb
       - run: bundle exec rake benchmark RUNS=5

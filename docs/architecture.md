@@ -76,7 +76,7 @@ A delivery is settled when the journal and the backend agree on a final state:
 | Outcome | Meaning |
 |---|---|
 | `completed` | The last attempt finished and no retry is waiting. |
-| `failed` | The backend marked the job failed or dead, or retries ran out. |
+| `failed` | The backend marked the job failed or dead, or retries ran out. An error that the job handled with its own `rescue_from` counts as `completed`. |
 | `discarded` | Active Job discarded it. |
 | `lost` | The attempt was cut off and the backend no longer knows the job, although a worker was available. |
 | `not_enqueued` | A rolled back enqueue stayed away for the whole observation window. |

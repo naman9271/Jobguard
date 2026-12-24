@@ -45,7 +45,9 @@ module JobGuard
       requires = @document["requires"]
       return [] if requires.nil?
       return ["requires must be a mapping with jobguard"] unless requires.is_a?(Hash) && requires.keys == ["jobguard"]
-      return [] if Gem::Requirement.new(requires["jobguard"].to_s).satisfied_by?(Gem::Version.new(VERSION))
+
+      current = Gem::Version.new(VERSION)
+      return [] if [current, current.release].any? { |version| Gem::Requirement.new(requires["jobguard"].to_s).satisfied_by?(version) }
 
       ["it needs jobguard #{requires["jobguard"]}, this is #{VERSION}"]
     rescue Gem::Requirement::BadRequirementError

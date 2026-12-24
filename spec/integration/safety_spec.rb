@@ -1,9 +1,11 @@
 require "support/demo"
 
 RSpec.describe "safety" do
-  def snapshot
+  heartbeat = /\A(process_cleanup|[^:]+:\d+:\h{12}(:work)?)\z/
+
+  define_method(:snapshot) do
     {
-      redis: Demo.redis { |client| client.call("KEYS", "*").sort },
+      redis: Demo.redis { |client| client.call("KEYS", "*").grep_v(heartbeat).sort },
       orders: Demo.postgres { |db| db.exec("SELECT count(*) FROM orders").first["count"] }
     }
   end
@@ -112,6 +114,24 @@ RSpec.describe "safety" do
 
     expect(outcome.exit_code).to eq(2)
     expect(outcome.result("fake mode")["errors"].first["message"]).to include("fake testing mode")
+  end
+
+  it "never runs, moves or removes Sidekiq jobs of others" do
+    job = ->(id, **extra) { JSON.generate({ class: "EdgeCases::NativeChildJob", args: [], jid: id, queue: "reports", retry: 5 }.merge(extra)) }
+    waiting = job.call("a" * 24)
+    due = job.call("b" * 24, retry_queue: "low")
+    Demo.redis do |client|
+      client.call("LPUSH", "queue:reports", waiting)
+      client.call("ZADD", "schedule", Time.now.to_f - 1, due)
+    end
+    outcome = Demo.run("safe_scenarios", adapter: "sidekiq", env: { "DEMO_CAPSULE" => "1" }, arguments: ["--only", "retry after the charge"])
+    left = Demo.redis { |client| client.call("LRANGE", "queue:reports", 0, -1) }.map { |item| JSON.parse(item) }
+
+    expect(left.map { |item| item["jid"] }).to contain_exactly("a" * 24, "b" * 24)
+    expect(left.find { |item| item["jid"].start_with?("b") }).to include("retry_queue" => "low", "queue" => "reports")
+    expect(outcome.report["results"].flat_map { |item| item["limitations"] }.join).not_to include("enqueued")
+  ensure
+    Demo.redis { |client| client.call("DEL", "queue:reports", "schedule") }
   end
 
   it "leaves unrelated queue and database records alone" do

@@ -8,4 +8,3 @@ How did you test it?
 - [ ] Lint and tests pass
 - [ ] Docs and changelog updated if users will notice
 - [ ] No secrets or real customer data
-- [ ] AI tools used, if any:

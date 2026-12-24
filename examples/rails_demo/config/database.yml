@@ -1,3 +1,10 @@
+<% if ENV["DEMO_DATABASE"] == "sqlite" %>
+default: &default
+  adapter: sqlite3
+  max_connections: 10
+  pool: 10
+  timeout: 5000
+<% else %>
 default: &default
   adapter: postgresql
   encoding: unicode
@@ -7,18 +14,20 @@ default: &default
   port: <%= ENV.fetch("POSTGRES_PORT", "5439") %>
   username: jobguard
   password: jobguard
+<% end %>
+<% name_of = ->(name) { ENV["DEMO_DATABASE"] == "sqlite" ? "storage/#{name}.sqlite3" : "jobguard_demo_#{name}" } %>
 
 <% %w[test development].each do |name| %>
 <%= name %>:
   primary:
     <<: *default
-    database: jobguard_demo_<%= name %>
+    database: <%= name_of.call(name) %>
   queue:
     <<: *default
-    database: jobguard_demo_<%= name %>_queue
+    database: <%= name_of.call("#{name}_queue") %>
     migrations_paths: db/queue_migrate
   provider:
     <<: *default
-    database: jobguard_demo_<%= name %>_provider
+    database: <%= name_of.call("#{name}_provider") %>
     migrations_paths: db/provider_migrate
 <% end %>

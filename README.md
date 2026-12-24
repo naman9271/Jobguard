@@ -17,7 +17,7 @@ expect(result).to be_reliable
 If the job creates a new idempotency key on every attempt, you get this:
 
 ```text
-JobGuard 0.1.0 | sidekiq 8.1.8 oss | real_worker
+JobGuard 0.1.0.beta1 | sidekiq 8.1.8 oss | real_worker
 Scenario: retry_after_failure / UnsafePaymentJob
 Name: retry after the charge keeps one charge
 Run: 20261224005916-01d08bb99f (6124 ms)
@@ -32,7 +32,7 @@ Report: tmp/jobguard/20261224005916-01d08bb99f.json
 1 scenario(s): 1 failed
 ```
 
-**Status:** 0.1.0, experimental, not on RubyGems yet. The API can change. The code was written with AI and still needs a human review; see [AI_USAGE.md](AI_USAGE.md).
+**Status:** 0.1.0.beta1, experimental. The API can change.
 
 ## What it can test
 
@@ -47,6 +47,20 @@ Report: tmp/jobguard/20261224005916-01d08bb99f.json
 | `worker_interrupt` | What if a deploy stops the worker mid-job? |
 | `hard_kill` | What if the worker process dies? |
 | `dependency_failure` | What if an API times out, or accepts a request and drops the connection? |
+| `workflow` | Do all the jobs that this job starts run, once and in order? |
+| `fault_injection` | What if several of these happen together? |
+
+And with the reports you can:
+
+| Command | Use |
+|---|---|
+| `drift`, `diff` | Fail the build when a job became less reliable than before |
+| `replay` | Run a recorded failure again, on the same or another backend |
+| `matrix`, `migrate assess` | See what each queue does with the same job |
+| `chaos` | Try generated combinations of faults, from a seed |
+| `timeline`, `graph`, `impact`, `retries` | Find out what happened, what depends on what, and which retry rules apply |
+| `run --pack payments` | Use a ready set of scenarios for a common kind of job |
+| `passport`, `badge` | Hand over the evidence |
 
 It works with **Sidekiq**, **Solid Queue** and **GoodJob** (experimental), from RSpec, Minitest or the command line, and reports as text, JSON, JUnit or HTML. Exact versions are in [adapter support](docs/adapter-support.md).
 
@@ -83,6 +97,8 @@ Each scenario starts a real worker, which takes a few seconds. Use it for the ha
 
 - [Quickstart](docs/quickstart.md)
 - [Scenario catalogue](docs/scenario-catalogue.md)
+- [Scenario packs](docs/scenario-packs.md)
+- [Working with saved reports](docs/saved-reports.md)
 - [Recipes](docs/recipes.md) for payments, emails, webhooks, imports and transactions
 - [Configuration](docs/configuration.md)
 - [Safety guide](docs/safety.md)

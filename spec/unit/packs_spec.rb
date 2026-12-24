@@ -67,6 +67,15 @@ RSpec.describe JobGuard::Pack do
     expect { described_class.find("broken", workspace) }.to raise_error(JobGuard::DefinitionError, /not valid/)
   end
 
+  it "accepts a beta of the version a pack asks for" do
+    needs = ->(requirement) { described_class.new(document.merge("requires" => { "jobguard" => requirement })).problems }
+    stub_const("JobGuard::VERSION", "0.1.0.beta1")
+
+    expect([">= 0.1.0", "~> 0.1", ">= 0.1.0.beta1"].flat_map(&needs)).to be_empty
+    expect(needs.call(">= 0.2")).to eq(["it needs jobguard >= 0.2, this is 0.1.0.beta1"])
+    expect(described_class.all(workspace).flat_map(&:problems)).to be_empty
+  end
+
   it "binds a pack to a job and checks its settings" do
     pack = described_class.new(document)
     job = Class.new { def self.name = "PayJob" }

@@ -23,6 +23,8 @@ No result combined a real external worker, controlled failures and application-l
 
 `idempotency_check` is the closest. For jobs that only need "run it again and nothing changes", it is simpler than JobGuard and needs no services. JobGuard is worth its setup when the question involves a retry in the middle of a job, two workers at once, a transaction, or a worker that dies. The README points people to the simpler tool.
 
+The commands around saved reports overlap less. Regression reports, replay files and signed records exist for test suites in general, but none of the tools above has them for job behaviour. Where a mature format or tool exists, JobGuard uses it instead of its own: JUnit for CI, Graphviz for graphs, Ed25519 or RSA through OpenSSL for signatures.
+
 ## Upstream first
 
 [Solid Queue #711](https://github.com/rails/solid_queue/issues/711) asked for support for using Solid Queue in tests. It is closed. The maintainers pointed to Active Job's test adapter, and the reporter answered that this does not let them test `limits_concurrency`. So the need was reported at least once, and upstream does not plan to cover it in the gem. A documentation contribution there may still be welcome and should be discussed with the maintainers first.

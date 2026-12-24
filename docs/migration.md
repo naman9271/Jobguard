@@ -1,5 +1,17 @@
 # Comparing queues before a migration
 
+`jobguard migrate assess` answers one question: what would change if this application moved from one queue to another?
+
+```bash
+bundle exec jobguard migrate assess spec/jobguard/payment_scenarios.rb --from sidekiq --to solid_queue
+```
+
+It runs the scenarios on both, and lists what breaks, what behaves differently, what the new backend does not support, what to look at in your configuration and what is still unproven. The exit code is 1 when a scenario fails on the new backend, and 3 when a scenario had no clear answer on one side or one of the seven basic scenarios was not run. It never touches queued jobs or your configuration.
+
+`jobguard matrix` prints the same runs as a table for two or more backends, also as HTML. The `migration` [pack](scenario-packs.md) has a set of scenarios for the points where backends differ most.
+
+## The short comparison
+
 `jobguard compare` runs the same scenarios once per backend, each in a freshly started application, and lists what differed.
 
 ```bash
@@ -38,7 +50,7 @@ The first two rows were observed in JobGuard's own suite with the versions in [a
 
 1. Write scenarios for the jobs that touch money, messages or imports.
 2. Get them passing on the current backend.
-3. Run `compare` with the new backend and read every difference.
+3. Run `migrate assess` with the new backend and read every difference.
 4. Set `enqueue_after_transaction_commit = true` on jobs that depend on committed data, unless you are sure about the topology.
 5. Add `retry_on` where you relied on Sidekiq's own retries.
 6. Decide who retries failed jobs after a crash, and test that with `hard_kill` and `.recovery(:manual)`.

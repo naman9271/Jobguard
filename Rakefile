@@ -20,6 +20,11 @@ task :coverage do
   Rake::Task["spec:unit"].invoke
 end
 
+desc "Merge the coverage of every process that ran with script/coverage_probe.rb"
+task "coverage:combined" do
+  ruby "script/coverage_report.rb"
+end
+
 desc "Prepare the demo databases and claim its services"
 task :demo do
   Bundler.with_original_env { sh "examples/rails_demo/bin/setup" }

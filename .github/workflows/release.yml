@@ -28,4 +28,10 @@ jobs:
       - name: check that the tag matches the version
         run: test "$GITHUB_REF_NAME" = "v$(ruby -Ilib -rjobguard/version -e 'print JobGuard::VERSION')"
       - uses: rubygems/release-gem@2654a0fe0dc39725c07fe84d7fe863a084f2424e
-      - run: sha256sum pkg/*.gem
+      - run: sha256sum pkg/*.gem | tee pkg/SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: gem
+          path: |
+            pkg/*.gem
+            pkg/SHA256SUMS

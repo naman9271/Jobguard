@@ -85,3 +85,27 @@ JobGuard.define("gateway outage ends with one charge") do
           .expect("accepted charges", equals: 1, &:accepted_effects)
           .expect("order is paid", equals: true) { order.reload.paid? }
 end
+
+JobGuard.define("fulfilment runs every step once") do
+  order = DemoFixtures.order
+  JobGuard.scenario(:workflow)
+          .job(FulfilOrderJob, order.id)
+          .expect("order state", equals: "shipped") { order.reload.state }
+          .workflow do |flow|
+            flow.step PackItemJob, times: 3, from: FulfilOrderJob
+            flow.step ShipOrderJob, from: PackItemJob, after: FulfilOrderJob
+          end
+end
+
+JobGuard.define("payment survives a failure and a second delivery") do
+  order = DemoFixtures.order
+  JobGuard.scenario(:fault_injection)
+          .job(SafePaymentJob, order.id)
+          .fault(:raise_once, checkpoint: :after_charge)
+          .deliveries(2)
+          .idempotent(:payment) do |check|
+            check.after(:after_charge)
+            check.accepted { DemoFixtures.charges(order) }
+            check.state("paid", equals: true) { order.reload.paid? }
+          end
+end

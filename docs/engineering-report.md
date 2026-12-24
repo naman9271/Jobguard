@@ -1,27 +1,30 @@
-# Engineering report for 0.1.0
+# Engineering report for 0.1.0.beta1
 
-This maps the [project specification](https://github.com/naman9271/Jobguard/blob/main/JobGuard_Project_Specification.md) to what exists, how it was checked, and what is still open. It describes the state on 24 December 2026.
+This maps the project requirements to what exists, how it was checked, and what is still open. It describes the state on 25 December 2026.
 
-**In short:** every code requirement except FR-24 is implemented and tested against real workers, locally and in CI. No version has been released, no person outside the project has tried it, and the code has not had a human review. It is not ready for a 1.0 decision, and those three points should be closed before a public 0.1.
+**In short:** every code requirement except FR-24 is implemented and tested against real workers. No version has been released, no person outside the project has tried it, and the code has not had an independent code review. It is not ready for a 1.0 decision, and those three points should be closed before 0.1.0.
 
 ## What was run
 
-The table shows local runs, in containers, on one Linux machine. An earlier version, before the fixes of the later audit, also passed [CI on GitHub](https://github.com/naman9271/Jobguard/actions/runs/51514871214) with the unit, integration and gem tests on all three tuples, plus five benchmark rounds per backend on each. One safety test is skipped there because it needs services on a second host name.
+The table shows local runs, in containers, on one Linux machine. The same code, apart from the version number and the check that packs make of it, passed [CI on GitHub](https://github.com/naman9271/Jobguard/actions/runs/51662851433) with the unit, integration and gem tests on all three tuples and on Linux arm64, plus five benchmark rounds per backend on each. One safety test is skipped there because it needs services on a second host name.
 
 | Check | Result |
 |---|---|
-| Unit tests, Ruby 3.3.14, 3.4.13 and 4.0.10 | 211 examples, 0 failures on each |
-| Coverage of the core by unit tests | 93.7% lines, 81.1% branches. Code that needs a live backend is left out of this number. |
-| Coverage of the whole library by unit and integration tests, real workers included | 97.7% lines, 85.9% branches. Measured by hand, not part of CI. |
-| Integration suite, reference tuple | 50 examples, 0 failures |
-| Integration suite, oldest tuple | 50 examples, 0 failures |
-| Integration suite, Ruby 4.0 tuple | 50 examples, 0 failures |
-| Built gem installed in a clean copy of the demo | 7 examples, 0 failures |
+| Unit tests, Ruby 3.3.14, 3.4.13 and 4.0.10 | 404 examples, 0 failures on each |
+| Coverage of the core by unit tests | 97.2% lines, 90.6% branches. Code that needs a live backend is left out of this number. |
+| Coverage of the whole library by unit and integration tests, real workers included | 98.9% lines, 92.5% branches. CI measures it on the reference tuple and requires 95% and 90%. |
+| Integration suite, reference tuple | 83 examples, 0 failures |
+| Integration suite, oldest tuple | 83 examples, 0 failures |
+| Integration suite, Ruby 4.0 tuple | 83 examples, 0 failures |
+| Built gem installed in a clean copy of the demo, on each tuple | 7 examples, 0 failures |
+| Planted mistakes in the code that decides on drift, replay, passports, settlement, workflows and repetition | Most were caught. Those that were not change wording or make no difference to a result; the others led to new tests. |
+| Known vulnerabilities in dependencies, Brakeman on the demo | None found |
 | Quickstart followed in a new Rails app | Broken job failed and fixed job passed, for a duplicate and for a retry |
 | 30 rounds of the core scenarios per backend | 450 results, none unexpected. See [benchmark](benchmark.md). |
 | Demo in a container network without internet access | Careful jobs 10 of 10 passed on Sidekiq and on Solid Queue, broken jobs 5 of 5 failed on Sidekiq |
-| Eight rounds of every safe and unsafe demo scenario per backend | 360 results, none unexpected |
-| RuboCop and `ruby -w` | No offenses, no warnings |
+| Eight rounds of every safe and unsafe demo scenario per backend | 408 results, none unexpected |
+| A payment job in a new Rails app with the built gem, on all three backends | A mocked test passed the broken job. JobGuard failed it, replayed the failure, passed the corrected job, and `drift` caught the bug when it came back. |
+| RuboCop | No offenses |
 
 ## Problems found while testing
 
@@ -40,6 +43,12 @@ These were found by the project's own suites, by CI or by reading the code again
 | Nothing limited the size of the event journal | It stops at 4 MB and the run ends as `infrastructure_error` |
 | Rails turns on the query cache around RSpec examples, so JobGuard kept reading old job states on Solid Queue and GoodJob | The cache is cleared before every observation and every probe |
 | Solid Queue changes its process title, which hides its environment from `jobguard cleanup` | Workers also hold a file in the run directory open, and cleanup looks for that |
+| **False passes in the idempotency check, before its first release.** Any accepted request counted as a repeat, also a lookup or a login, and any checkpoint counted as after the effect. A job that charges twice could be called `held`. | Lookups never count, the request or checkpoint has to be named, and otherwise the result is `inconclusive` |
+| **False failures in the same check.** A `GET` before the charge was counted as a second charge, and four scenarios of the packs `webhooks` and `external_api` could not pass for a correct job. | Both fixed. The packs now run against real workers in the integration suite. |
+| `diff` found nothing wrong when a scenario kept its name but lost its fault or tested another job | Any such change is `unverified`, exit code 3 |
+| Sidekiq workers also took jobs from capsules the application had configured, and cleanup could remove child jobs of others | A worker reads the queue of its run only, and cleanup goes by job ID |
+| A worker in another container could be taken for a dead one, because both had the same process number | The runner holds a file lock, and cleanup checks that |
+| An error the job handled with `rescue_from` was reported as a failed job | It counts as `completed` |
 | A Ruby error in a scenario file exited with 1, the code for a violated expectation | It exits with 2 |
 | Sidekiq 7.3.9 with connection_pool 3 never runs scheduled retries. This is not a JobGuard bug, and JobGuard reported `inconclusive`. | Documented in [troubleshooting](troubleshooting.md), tested with 7.3.10 |
 
@@ -68,7 +77,7 @@ These were found by the project's own suites, by CI or by reading the code again
 | FR-19 GoodJob | Done, experimental | The demand it depends on is not confirmed, see [ADR-010](decisions/010-good-job.md) |
 | FR-20 Minitest and JUnit | Done | demo `test/reliability`, `reporters_spec.rb` |
 | FR-21 Comparison | Done | integration suite |
-| FR-22 CI workflow | Done | [Green run](https://github.com/naman9271/Jobguard/actions/runs/51514871214), [CI guide](ci.md) |
+| FR-22 CI workflow | Done | [Green run](https://github.com/naman9271/Jobguard/actions/runs/51662851433), [CI guide](ci.md) |
 | FR-23 HTTP failures | Done | `dependency_failure` scenarios |
 | FR-24 More adapters | Not done | Needs demand first. An [adapter guide](adapter-authoring.md) exists. |
 | FR-25 HTML report | Done | `reporters_spec.rb`, looked at in Chrome |
@@ -83,7 +92,7 @@ All twenty have an automated test. Those that depend on queue behaviour run agai
 |---|---|
 | D01 Repository and gemspec | Gem builds. Files are in the public GitHub repository. No tag or release yet. |
 | D02–D08 Core, adapters, scenarios, reports, demo | Done |
-| D09 CI and matrix | Done, [three tuples passed](https://github.com/naman9271/Jobguard/actions/runs/51514871214). The release workflow has not been used. |
+| D09 CI and matrix | Done, [three tuples and arm64 passed](https://github.com/naman9271/Jobguard/actions/runs/51662851433). The release workflow has not been used. |
 | D10 Documentation | Written. **No independent onboarding trial.** |
 | D11 Alpha release | **Not published** |
 | D12–D16 Advanced scenarios, Minitest, comparison, GoodJob | Done |
@@ -97,13 +106,13 @@ All twenty have an automated test. Those that depend on queue behaviour run agai
 | Target | Status |
 |---|---|
 | Good and broken fixtures give the expected result | Met locally on all three backends |
-| 30 runs in a row without unexplained results | Met for the core scenarios on one laptop. CI has only done 5 in a row. |
+| 30 runs in a row without unexplained results | Met for the core scenarios on one laptop. CI does 5 in a row. |
 | No contamination between runs | None seen in the isolation tests |
 | Nothing left running after normal runs, errors and killed runners | Met in the teardown tests |
 | Duplicate replay under 10 seconds | Median 3.5 s on Sidekiq, 2.0 s on Solid Queue, 2.6 s on GoodJob. The longest took 7.4 s. |
 | A new developer gets a first result in 15 minutes | **Not measured** |
 | Five interviews, two trial users, three pilots | **Not done** |
-| CI passes on the support matrix | Yes, [first green run](https://github.com/naman9271/Jobguard/actions/runs/51514871214). The run before it failed and led to a fix. |
+| CI passes on the support matrix | Yes, [latest full run](https://github.com/naman9271/Jobguard/actions/runs/51662851433) |
 
 ## Release checklist (specification 15.4)
 
@@ -120,7 +129,7 @@ All twenty have an automated test. Those that depend on queue behaviour run agai
 | Maintainer can reproduce the release | **Open** |
 | Artifact, tag and changelog linked | **Open**, nothing is released |
 
-**Decision: no release yet.**
+**Decision: ready for a beta once the code has had an independent review. Not ready for 0.1.0.**
 
 ## Backlog
 
@@ -147,11 +156,13 @@ All twenty have an automated test. Those that depend on queue behaviour run agai
 - `claim` and `cleanup` commands were added, because ownership needs a way to be recorded and killed runs leave files behind.
 - The contract tests live with the demo in `examples/rails_demo/spec/contract`, since they need an application.
 - JobGuard does not block outbound network access itself. The `offline` service in `compose.yml` does, and the demo passes in it.
+- Several features go beyond the specification: workflows, combined faults, idempotency checks, `drift`, `replay`, `matrix`, `migrate assess`, `chaos`, scenario packs, `graph`, `impact`, `retries`, passports, badges and SQLite support. They are listed in the [changelog](../CHANGELOG.md) and do not count towards the tables above.
 - The file made by `jobguard init` has no explanatory comments. The [configuration page](configuration.md) explains each setting.
 
 ## Known limitations
 
-- Linux only so far. One machine, one processor architecture.
-- PostgreSQL is required for every database of the application.
+- Linux only so far, on x86-64 and arm64. On macOS three unit tests fail, because finding leftover processes needs `/proc`.
+- Databases have to be PostgreSQL or SQLite. MySQL is refused.
+- Whether an effect was repeated can only be judged with the help of your scenario, see [idempotency](scenario-catalogue.md#idempotency).
 - Fixture rows are never removed by JobGuard.
 - Masking in reports works on patterns and can miss a secret.

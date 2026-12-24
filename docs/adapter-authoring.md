@@ -19,9 +19,12 @@ Inherit from `JobGuard::Adapters::Base` and implement:
 | `run_worker(runtime, settings)` | Runs in the worker process: boots the app, calls `verify_worker!(runtime, settings)` before it touches a queue, then `runtime.ready!`, and processes jobs until told to stop. |
 | `observe(handle, session)` | An `Observation` with one of the states below. |
 | `cleanup!(session)` | Removes everything in `session.queue_name` and the deliveries in `session.deliveries`, and nothing else. |
+| `queue_record` | Optional. The Active Record class of the queue, so that jobs enqueued in a transaction that rolls back are not counted. |
 | `recover!(handle, session)` | Optional. Runs the backend's manual recovery and returns a label for the report. |
 
 States are `:pending`, `:scheduled`, `:retrying`, `:running`, `:finished`, `:failed` and `:absent`. Return `:absent` when the backend has no record. Do not guess.
+
+Also set `ADAPTER_CLASSES` to the names of the Active Job adapter classes that belong to the backend, and make sure Active Job's `provider_job_id` is set after an enqueue. Without it JobGuard takes an enqueue as refused.
 
 Active Job attempts are recorded for you. For native job classes, wrap execution in `runtime.track(delivery_id:, job_class:, execution:) { ... }`.
 
@@ -55,7 +58,8 @@ end
 - [ ] Capabilities describe what was tested, including the versions.
 - [ ] Unsupported scenarios are rejected with a reason.
 - [ ] Two runs at the same time do not see each other's jobs.
-- [ ] Unrelated jobs survive cleanup.
+- [ ] Unrelated jobs are neither run nor removed, also when the application configures more queues.
+- [ ] Jobs enqueued by the job are followed in the `workflow` scenario and removed afterwards.
 - [ ] A worker pointed at an unclaimed store refuses to start.
 - [ ] No processes are left after stop, timeout and boot failure.
 - [ ] Endpoints are covered by `stores` and never appear in errors.

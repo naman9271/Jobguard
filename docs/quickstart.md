@@ -33,7 +33,7 @@ bundle exec jobguard run --adapter sidekiq --file spec/jobguard/unsafe_scenarios
 The first passes with exit code 0. The second fails with exit code 1:
 
 ```text
-JobGuard 0.1.0 | sidekiq 8.1.8 oss | real_worker
+JobGuard 0.1.0.beta1 | sidekiq 8.1.8 oss | real_worker
 Scenario: duplicate_replay / UnsafePaymentJob
 Name: duplicate delivery charges once
 Run: 20261224005924-cfb709840d (4218 ms)
@@ -50,6 +50,16 @@ Report: tmp/jobguard/20261224005924-cfb709840d.json
 
 Both scenarios have the same expectations. The [unsafe job](../examples/rails_demo/app/jobs/unsafe_payment_job.rb) sends a new idempotency key each time, the [safe one](../examples/rails_demo/app/jobs/safe_payment_job.rb) reuses a stable key.
 
+See what happened, keep the failure, and run it again:
+
+```bash
+bundle exec jobguard run --adapter sidekiq --file spec/jobguard/unsafe_scenarios.rb --only "duplicate delivery" \
+  --format json --output tmp/unsafe.json
+bundle exec jobguard timeline tmp/unsafe.json
+bundle exec jobguard bundle --report tmp/unsafe.json --output tmp/failures
+bundle exec jobguard replay tmp/failures/*.json
+```
+
 Other things to try:
 
 | Command | What you get |
@@ -57,6 +67,9 @@ Other things to try:
 | `bundle exec jobguard run --adapter sidekiq --file spec/jobguard/safe_scenarios.rb` | All ten scenarios |
 | Same with `--adapter solid_queue` or `--adapter good_job` | The same scenarios on another backend |
 | `bundle exec jobguard compare --adapters sidekiq,solid_queue --file spec/jobguard/safe_scenarios.rb --only "killed import"` | What each backend does with a job whose worker was killed |
+| `bundle exec jobguard run --adapter sidekiq --file spec/jobguard/workflow_scenarios.rb` | An order that several jobs handle together. The careless one starts the packing jobs twice, so it fails. |
+| `bundle exec jobguard chaos spec/jobguard/chaos_experiments.rb --adapter sidekiq --seed 42 --max-scenarios 10` | Generated combinations of faults |
+| `bundle exec jobguard migrate assess spec/jobguard/safe_scenarios.rb --from sidekiq --to solid_queue` | What would change with another queue |
 | `bundle exec rspec spec/reliability` | The RSpec integration |
 | `bundle exec jobguard run ... --format html --output tmp/report.html` | A report you can open offline |
 
@@ -71,15 +84,17 @@ The databases live in memory and disappear with the containers.
 
 ## Add it to your application
 
-You need Ruby 3.3 or newer, Rails 8, and Sidekiq, Solid Queue or GoodJob. Databases must be PostgreSQL. See [adapter support](adapter-support.md).
+You need Ruby 3.3 or newer, Rails 8, and Sidekiq, Solid Queue or GoodJob. Databases must be PostgreSQL or SQLite. See [adapter support](adapter-support.md).
 
-**1. Install.** The gem is not on RubyGems yet, so point your Gemfile at a checkout:
+**1. Install.** Bundler only picks a beta when you name it:
 
 ```ruby
 group :test do
-  gem "jobguard", path: "../jobguard"
+  gem "jobguard", "0.1.0.beta1"
 end
 ```
+
+If that version is not on [RubyGems](https://rubygems.org/gems/jobguard) yet, use a checkout: `gem "jobguard", path: "../jobguard"`.
 
 **2. Use the real queue in tests.** JobGuard passes the adapter name in `JOBGUARD_ADAPTER`. In `config/environments/test.rb`:
 
@@ -89,7 +104,7 @@ config.active_job.queue_adapter = ENV.fetch("JOBGUARD_ADAPTER", "test").to_sym
 
 Your other tests keep the test adapter.
 
-**3. Start disposable services.** Use a Redis and PostgreSQL that hold nothing you care about, such as containers, and point `REDIS_URL` and `config/database.yml` at them.
+**3. Start disposable services.** Use a Redis and a database that hold nothing you care about, such as containers, and point `REDIS_URL` and `config/database.yml` at them.
 
 **4. Create a configuration and claim the services.**
 
@@ -149,4 +164,11 @@ JobGuard.scenario(:retry_after_failure)
         .run
 ```
 
-The [scenario catalogue](scenario-catalogue.md) lists the rest. If something does not work, see [troubleshooting](troubleshooting.md).
+**7. Watch for changes.** Save a report as the baseline, and compare later runs with it:
+
+```bash
+bundle exec jobguard run --adapter sidekiq --file spec/jobguard/payment_scenarios.rb --format json --output spec/jobguard/baseline.json
+bundle exec jobguard drift --adapter sidekiq --baseline spec/jobguard/baseline.json --scenario spec/jobguard/payment_scenarios.rb
+```
+
+For common jobs there are ready-made [scenario packs](scenario-packs.md). The [scenario catalogue](scenario-catalogue.md) lists the rest. If something does not work, see [troubleshooting](troubleshooting.md).
