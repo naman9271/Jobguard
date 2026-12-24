@@ -50,14 +50,14 @@ If any item in the middle column is missing, the result is `inconclusive` or `un
 |---|---|---|---|
 | `baseline` | nothing extra | the common evidence | The setup works and one normal run holds your invariant. |
 | `duplicate_replay` | nothing extra | two separate deliveries | A second enqueue after the first has finished does no harm. |
-| `retry_after_failure` | a retry policy that covers the error | the fault fired, that attempt failed, the queue ran the same delivery again | A crash at this checkpoint is safe to retry. Other points in the job are untested. |
-| `retry_exhaustion` | a retry policy that ends within the timeout | the fault fired on every attempt | The policy stops, and what is left behind is what you expect. |
+| `retry_after_failure` | a retry policy that covers the error | the fault fired, that attempt failed, the queue ran the same delivery again afterwards | A crash at this checkpoint is safe to retry. Other points in the job are untested. |
+| `retry_exhaustion` | a retry policy that ends within the timeout | the fault fired on every attempt, and there was more than one attempt | The policy stops, and what is left behind is what you expect. |
 | `concurrent_replay` | a checkpoint both attempts reach | both attempts were at the barrier at once | This overlap is safe. Other interleavings are untested. |
 | `transaction_commit` | Active Record | the transaction was held open, then committed | The job was neither visible nor started before the commit. |
 | `transaction_rollback` | Active Record | a worker stayed available for the whole window | No job appeared within `negative_window_seconds`. |
 | `worker_interrupt` | `allow_destructive_faults` | the job was held, the worker exited after `TERM`, a worker was available afterwards | Your invariant survives a deploy at this point. The report says whether recovery was automatic, manual or absent. |
 | `hard_kill` | `allow_destructive_faults` | the job was held, the process is gone, a worker was available afterwards | Your invariant survives this crash once, with this configuration. |
-| `dependency_failure` | a job that reads its URL from the environment | the dependency was called, every planned failure was served, the job tried again | The job recovers from this sequence of answers. |
+| `dependency_failure` | a job that reads its URL from the environment | the dependency was called, every planned failure was served, the job tried again after the last one, through the queue or with the same method and path | The job recovers from this sequence of answers. |
 
 ## baseline
 
@@ -84,7 +84,7 @@ Raises once at a checkpoint and waits for the job's own retry policy to run it a
 .fault(:raise_once, checkpoint: :after_charge, error: Net::ReadTimeout)
 ```
 
-The default error is `JobGuard::InjectedFault`, a `StandardError`. If the job only retries on specific errors, pass one of them as `error:`.
+The default error is `JobGuard::InjectedFault`, a `StandardError`. If the job only retries on specific errors, pass one of them as `error:`. The worker has to know the class, so define your own error classes in a file the application loads and not in the scenario file.
 
 - No retry policy for that error: `unsupported`.
 - The checkpoint was never reached, the job rescued the error, or the retry did not come in time: `inconclusive`.
@@ -94,6 +94,8 @@ The report names the retry mechanism, for example `active_job` or `sidekiq`. Sid
 ## retry_exhaustion
 
 Raises on every attempt until the retry policy gives up. Combine it with `expect_attempts` to check the policy itself, and with an `expect` that proves nothing was half done.
+
+A job that never retries is `unsupported` here, because there was no policy to exhaust. If a single attempt is what you want, say so with `.expect_attempts(1)`.
 
 ## concurrent_replay
 
@@ -145,7 +147,7 @@ JobGuard.scenario(:dependency_failure)
         .expect("accepted charges", equals: 1, &:accepted_effects)
 ```
 
-Plan steps are status codes, `:ok`, `:timeout` and `:accept_then_drop`. The last one accepts the request but closes the connection without an answer, which is the case that causes most double charges. Requests with the same `Idempotency-Key` header count as one effect. After the plan ends, every request succeeds.
+Plan steps are status codes, `:ok`, `:timeout` and `:accept_then_drop`. The last one accepts the request but closes the connection without an answer, which is the case that causes most double charges. Requests with the same `Idempotency-Key` header count as one effect. After the plan ends, every request succeeds. A plan needs at least one failure.
 
 See [recipes](recipes.md) for complete examples.
 

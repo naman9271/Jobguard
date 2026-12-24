@@ -16,9 +16,9 @@ Inherit from `JobGuard::Adapters::Base` and implement:
 | `stores` | Stores to verify, besides the PostgreSQL databases Active Record knows. |
 | `queue_store` | A short label such as `"redis"`. |
 | `worker_settings(session)` | A hash that is handed to the worker as JSON. |
-| `run_worker(runtime, settings)` | Runs in the worker process: boots the app, calls `runtime.ready!`, processes jobs until told to stop. |
+| `run_worker(runtime, settings)` | Runs in the worker process: boots the app, calls `verify_worker!(runtime, settings)` before it touches a queue, then `runtime.ready!`, and processes jobs until told to stop. |
 | `observe(handle, session)` | An `Observation` with one of the states below. |
-| `cleanup!(session)` | Removes everything in `session.queue_name`, and nothing else. |
+| `cleanup!(session)` | Removes everything in `session.queue_name` and the deliveries in `session.deliveries`, and nothing else. |
 | `recover!(handle, session)` | Optional. Runs the backend's manual recovery and returns a label for the report. |
 
 States are `:pending`, `:scheduled`, `:retrying`, `:running`, `:finished`, `:failed` and `:absent`. Return `:absent` when the backend has no record. Do not guess.
@@ -56,6 +56,7 @@ end
 - [ ] Unsupported scenarios are rejected with a reason.
 - [ ] Two runs at the same time do not see each other's jobs.
 - [ ] Unrelated jobs survive cleanup.
+- [ ] A worker pointed at an unclaimed store refuses to start.
 - [ ] No processes are left after stop, timeout and boot failure.
 - [ ] Endpoints are covered by `stores` and never appear in errors.
 - [ ] Differences after an interruption are documented, not smoothed over.

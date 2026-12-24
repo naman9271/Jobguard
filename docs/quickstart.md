@@ -101,7 +101,7 @@ bundle exec jobguard claim --adapter sidekiq
 bundle exec jobguard doctor --adapter sidekiq
 ```
 
-`--adapter` is what sets `JOBGUARD_ADAPTER` on the command line, so pass it every time. If your services are not on `localhost`, add their host names to `allowed_hosts` in the new file. `claim` only accepts empty stores. Run it before anything adds rows, and again whenever the databases are recreated. `db:prepare` also loads your seeds into a new database, which is why it is not used here.
+`--adapter` is what sets `JOBGUARD_ADAPTER` on the command line, so pass it every time. If your services are not on `localhost`, add their host names to `allowed_hosts` in the new file. The new file reads the adapter from `JOBGUARD_ADAPTER` too, with Sidekiq as the default. `claim` only accepts empty stores. Run it before anything adds rows, and again whenever the databases are recreated. `db:prepare` also loads your seeds into a new database, which is why it is not used here.
 
 **5. Write a scenario.**
 

@@ -8,12 +8,14 @@ JobGuard starts and stops processes, enqueues jobs and deletes what it created. 
 |---|---|
 | Environment | `RAILS_ENV`, `RACK_ENV` and `Rails.env` must all say `test`. Unknown names are refused. |
 | Opt-in | `JOBGUARD_ENABLED=1` must be set. |
-| Hosts | Redis and every database in `database.yml` must be on a host listed in `allowed_hosts`. Exact names only. |
+| Hosts | Redis and every database in `database.yml` must be on a host listed in `allowed_hosts`. Exact names only. Replicas and databases with `database_tasks: false` count too. |
 | Ownership | Redis and every PostgreSQL database must carry a JobGuard marker for this project. |
 | Backend mode | Fake, inline, test and async queue adapters are refused. |
 | Transactions | No database transaction may already be open around the scenario. |
 
 Run `bundle exec jobguard doctor` to see each check.
+
+The worker process checks hosts and ownership again before it takes a job, and refuses to start if it uses other stores than the test process, because `config.worker_env` or its own configuration can point it somewhere else.
 
 There is no option to skip a check. Setting `require_owned_resources = false` is an error.
 
@@ -32,7 +34,7 @@ The marker contains the project name. A Redis claimed by one project cannot be u
 ## What gets cleaned up
 
 - Processes started by this run. They run in their own process group. They get `TERM` first and `KILL` only if they ignore it past the teardown limit.
-- Jobs in the queue named after this run, including its scheduled, retry and dead entries in Sidekiq.
+- Jobs in the queue named after this run, including its scheduled, retry and dead entries in Sidekiq. Jobs of this run that `retry_on` or `retry_queue` moved to another queue are removed by job ID.
 - The run directory.
 
 JobGuard never runs `FLUSHALL`, truncates tables or clears a queue it did not name. **Your fixtures and the effects of your jobs are yours to clean up**, because only you know which rows belong to the test.

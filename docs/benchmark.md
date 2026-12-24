@@ -2,7 +2,7 @@
 
 Measured on 24 December 2026 with `bundle exec rake benchmark RUNS=30`.
 
-**450 scenarios, 0 unexpected results.** Each of 30 rounds per backend ran three safe scenarios that must pass and two unsafe ones that must fail. Nothing was retried or left out.
+**450 scenarios, 0 unexpected results.** Each of 30 rounds per backend ran three safe scenarios that must pass and two unsafe ones that must fail. Nothing was retried or left out. The rounds were repeated later that day, after a round of fixes, with the same result: 450 scenarios, 0 unexpected. The timings below are from the first measurement, because the second one ran all three backends at the same time.
 
 ## Timing
 
@@ -46,4 +46,4 @@ Every worker is a new process, so there is no real warm start. The first boot is
 
 One laptop with 12 logical processors (12th Gen Intel(R) Core(TM) i5-12450HX), Linux containers, Ruby 3.4.13, Rails 8.1.4.1, Redis 7 and PostgreSQL 17 on in-memory storage. Other light work ran on the machine at the same time.
 
-30 rounds without a surprise is good evidence but not proof. A failure that happens once in a hundred runs could still be missed. Concurrent, transaction and interruption scenarios are not part of these rounds. They ran in the integration suite several times.
+30 rounds without a surprise is good evidence but not proof. A failure that happens once in a hundred runs could still be missed. Concurrent, transaction and interruption scenarios are not part of these rounds. They ran in the integration suite several times, and in eight separate rounds of every demo scenario per backend.

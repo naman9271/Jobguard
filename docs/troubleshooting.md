@@ -10,6 +10,8 @@ Set both. The marker confirms that the services are disposable.
 
 The store was never claimed, or the database was recreated since. Run `jobguard claim`.
 
+Rails recreates the test database by itself when `db/schema.rb` changed since it was last loaded, for example right after `db:migrate`, as soon as `rails_helper` calls `maintain_test_schema!`. Run `bin/rails db:schema:load` first and claim afterwards.
+
 ## "already contains data"
 
 `claim` only accepts empty stores. Recreate the database or Redis container, then claim it. Rows left by Rails fixtures count as data. For Redis, keys in any numbered database on the server count, so use a separate Redis and not just another database number.
@@ -40,13 +42,21 @@ The fixture was not committed, or was created in another database than the worke
 
 The worker could not load your application. Run with `--diagnostics`. Missing environment variables are the usual cause; pass them with `config.worker_env`.
 
+## "the worker process refused to start"
+
+The worker connects to a store that the runner did not approve: a host outside `allowed_hosts`, a store without a marker, or another Redis or database than the one your test process uses. Compare `config.worker_env` and the environment of your shell with what `jobguard doctor` checked.
+
+## "the worker does not know"
+
+The class passed as `error:` is only defined in the scenario file. Move it to a file your application loads.
+
 ## Inconclusive: "the worker never reached this checkpoint"
 
 Check the spelling and that the code path runs. Checkpoints inside threads started by the job do not count.
 
 ## Inconclusive: "no retry was observed in time"
 
-The retry delay is longer than the scenario timeout. Use a short `wait:` in the job under test or raise `.timeout`. Sidekiq's own retries start after 15 seconds or more. With Sidekiq 7.3.9 or older, check that `connection_pool` is below version 3 in your lockfile. Newer versions stop Sidekiq's scheduler thread, so scheduled jobs and retries never run, in production as well. Sidekiq 7.3.10 sets the right limit. If `retry_on` moves the job to another queue, the worker does not see it.
+The retry delay is longer than the scenario timeout. Use a short `wait:` in the job under test or raise `.timeout`. Sidekiq's own retries start after 15 seconds or more. With Sidekiq 7.3.9 or older, check that `connection_pool` is below version 3 in your lockfile. Newer versions stop Sidekiq's scheduler thread, so scheduled jobs and retries never run, in production as well. Sidekiq 7.3.10 sets the right limit. If `retry_on` moves the job to another queue, the worker does not see it. `retry_queue` on a native Sidekiq job is handled, but on an Active Job class it has the same effect.
 
 ## Inconclusive: "the attempts never met"
 

@@ -6,19 +6,21 @@ This maps the [project specification](https://github.com/naman9271/Jobguard/blob
 
 ## What was run
 
-The table shows local runs, in containers, on one Linux machine. [CI on GitHub](https://github.com/naman9271/Jobguard/actions/runs/51514871214) repeated the unit, integration and gem tests on all three tuples, plus five benchmark rounds per backend on each, and passed. One safety test is skipped there because it needs services on a second host name.
+The table shows local runs, in containers, on one Linux machine. An earlier version, before the fixes of the later audit, also passed [CI on GitHub](https://github.com/naman9271/Jobguard/actions/runs/51514871214) with the unit, integration and gem tests on all three tuples, plus five benchmark rounds per backend on each. One safety test is skipped there because it needs services on a second host name.
 
 | Check | Result |
 |---|---|
-| Unit tests, Ruby 3.3.14, 3.4.13 and 4.0.10 | 172 examples, 0 failures on each |
-| Coverage of the core by unit tests | 91.7% lines, 73.5% branches. Code that needs a live backend is left out of this number and covered by the integration suite. |
-| Integration suite, reference tuple | 43 examples, 0 failures |
-| Integration suite, oldest tuple | 43 examples, 0 failures |
-| Integration suite, Ruby 4.0 tuple | 43 examples, 0 failures |
+| Unit tests, Ruby 3.3.14, 3.4.13 and 4.0.10 | 211 examples, 0 failures on each |
+| Coverage of the core by unit tests | 93.7% lines, 81.1% branches. Code that needs a live backend is left out of this number. |
+| Coverage of the whole library by unit and integration tests, real workers included | 97.7% lines, 85.9% branches. Measured by hand, not part of CI. |
+| Integration suite, reference tuple | 50 examples, 0 failures |
+| Integration suite, oldest tuple | 50 examples, 0 failures |
+| Integration suite, Ruby 4.0 tuple | 50 examples, 0 failures |
 | Built gem installed in a clean copy of the demo | 7 examples, 0 failures |
 | Quickstart followed in a new Rails app | Broken job failed and fixed job passed, for a duplicate and for a retry |
 | 30 rounds of the core scenarios per backend | 450 results, none unexpected. See [benchmark](benchmark.md). |
 | Demo in a container network without internet access | Careful jobs 10 of 10 passed on Sidekiq and on Solid Queue, broken jobs 5 of 5 failed on Sidekiq |
+| Eight rounds of every safe and unsafe demo scenario per backend | 360 results, none unexpected |
 | RuboCop and `ruby -w` | No offenses, no warnings |
 
 ## Problems found while testing
@@ -29,6 +31,12 @@ These were found by the project's own suites, by CI or by reading the code again
 |---|---|
 | **A false pass.** Job arguments given as a block were evaluated again for each delivery. If the block created a record, `duplicate_replay` sent two different inputs, and a job that duplicates its work passed. | The block is evaluated once per run, with a regression test |
 | A worker that exited between two checks was reported as stopped without its exit status. The first CI run on GitHub showed it; no local run had. | A worker counts as running until its exit status is known |
+| **A lost failure.** `exit` in a probe or a definition ended `jobguard run` with exit code 0 and no report, even after another scenario had failed. Unusual exceptions used code 1. | Both become an `infrastructure_error` result, and the others are kept |
+| **False passes.** `dependency_failure` with a plan that contains no failure, or whose only failure the job swallowed; `retry_exhaustion` for a job that never retries; `retry_after_failure` when the fault hit the last attempt; an `error:` class the worker could not load; `transaction_rollback` on Sidekiq when a callback had moved the job to another queue. | Refused, `unsupported` or `inconclusive`, each with a regression test |
+| **A false failure.** `transaction_commit` blamed the job when the runner was slow to notice its own commit. GoodJob reported `discard_on` as a failure. | The early start is recorded before the commit, and a discard is recognised on every backend |
+| **A safety gap.** Preflight did not see replicas and databases with `database_tasks: false`, and nothing stopped a worker whose own settings pointed at another Redis or database. | Preflight reads every configuration, and the worker checks hosts and ownership itself before it takes a job |
+| A native Sidekiq job with `retry_queue` was reported as having no retry and left an entry in the retry set | The retry stays on the queue of the run, and cleanup also matches job IDs |
+| An enqueue that never returned hung the run, and one broken definition discarded the whole report | The enqueue has a deadline, and a broken definition becomes an `infrastructure_error` result |
 | Nothing limited the size of the event journal | It stops at 4 MB and the run ends as `infrastructure_error` |
 | Rails turns on the query cache around RSpec examples, so JobGuard kept reading old job states on Solid Queue and GoodJob | The cache is cleared before every observation and every probe |
 | Solid Queue changes its process title, which hides its environment from `jobguard cleanup` | Workers also hold a file in the run directory open, and cleanup looks for that |
