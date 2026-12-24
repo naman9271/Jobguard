@@ -22,6 +22,7 @@ module JobGuard
       app_root: nil,
       worker_env: {}.freeze,
       diagnostics: false,
+      redact: [].freeze,
       seed: nil
     }.freeze
 
@@ -75,6 +76,7 @@ module JobGuard
         "allowed_hosts" => allowed_hosts,
         "require_owned_resources" => require_owned_resources,
         "worker_env" => worker_env.keys.sort,
+        "redact" => redact.size,
         "seed" => seed
       }.merge(DURATIONS.to_h { |key| [key.to_s, public_send(key)] })
     end
@@ -98,11 +100,12 @@ module JobGuard
       self.app_root = File.expand_path(app_root.to_s).freeze if app_root
       self.artifacts_dir = artifacts_dir.to_s.dup.freeze
       self.owner = owner.to_s.dup.freeze if owner
+      self.redact = Array(redact).dup.freeze
       self.seed ||= Random.new_seed % (2**31)
     end
 
     def validate!
-      problems = environment_problems + duration_problems + boolean_problems + safety_problems + path_problems + worker_env_problems
+      problems = environment_problems + duration_problems + boolean_problems + safety_problems + redaction_problems + path_problems + worker_env_problems
       return if problems.empty?
 
       raise ConfigurationError, "Invalid JobGuard configuration: #{problems.join("; ")}"
@@ -138,6 +141,12 @@ module JobGuard
       problems << "allowed_hosts must be exact host names, wildcards are not accepted" if allowed_hosts.any? { |host| host.match?(/[*?\s]/) }
       problems << "owner must match #{OWNER_FORMAT.source}" if owner && !owner.match?(OWNER_FORMAT)
       problems
+    end
+
+    def redaction_problems
+      return [] if redact.all? { |pattern| pattern.is_a?(Regexp) || (pattern.is_a?(String) && !pattern.empty?) }
+
+      ["redact must list Regexps or non-empty Strings"]
     end
 
     def path_problems

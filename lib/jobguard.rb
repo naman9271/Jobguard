@@ -53,7 +53,7 @@ module JobGuard
     attr_accessor :worker_runtime, :adapter_override
 
     def configure(&)
-      @configuration = Configuration.build(&)
+      @configuration = Configuration.build(&).tap { |config| Redactor.patterns = config.redact }
     end
 
     def configuration
@@ -90,6 +90,7 @@ module JobGuard
       @definitions = []
       @adapter_override = nil
       @worker_runtime = nil
+      Redactor.patterns = []
     end
   end
 end
