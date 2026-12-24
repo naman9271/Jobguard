@@ -151,6 +151,10 @@ class HangingJob < FileQueueJob
 end
 
 class FileQueueAdapter < JobGuard::Adapters::Base
+  class << self
+    attr_accessor :cleaned, :extra_stores
+  end
+
   def name
     "file_queue"
   end
@@ -170,7 +174,7 @@ class FileQueueAdapter < JobGuard::Adapters::Base
 
   def verify_target!(_target); end
 
-  def stores = []
+  def stores = self.class.extra_stores.to_a
 
   def requires_store? = false
 
@@ -189,8 +193,10 @@ class FileQueueAdapter < JobGuard::Adapters::Base
     observation(:absent)
   end
 
-  def cleanup!(_session)
+  def cleanup!(session)
     raise JobGuard::CleanupError, "disk on fire" if ENV.key?("FILE_QUEUE_BREAK_CLEANUP")
+
+    self.class.cleaned = session.deliveries.map(&:id)
 
     %w[ready scheduled running failed].each { |state| FileUtils.rm_f(FileQueue.list(state)) }
   end

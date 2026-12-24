@@ -183,6 +183,29 @@ RSpec.describe JobGuard::CLI do
       expect(reaper.value.termsig).to eq(Signal.list["TERM"])
     end
 
+    it "verifies the stores of the crashed run before touching its queue" do
+      store = Class.new do
+        def endpoint = JobGuard::Infrastructure::Endpoint.new(role: "store", store: "files", host: "db.prod", port: 1, name: "x")
+        def verify_host!(hosts) = endpoint.verify_allowed!(hosts)
+      end.new
+      FileQueueAdapter.extra_stores = [store]
+      FileQueueAdapter.cleaned = nil
+      manifest
+
+      outcome = described_class.new(config).call.first
+      expect(outcome).to have_attributes(action: :failed, detail: include("not in allowed_hosts"))
+      expect(FileQueueAdapter.cleaned).to be_nil
+      expect(File).to exist(directory)
+    ensure
+      FileQueueAdapter.extra_stores = nil
+    end
+
+    it "reports a damaged manifest and carries on" do
+      manifest(adapter: nil)
+
+      expect(described_class.new(config).call.map(&:action)).to eq([:failed])
+    end
+
     it "leaves foreign directories, active runs and mismatched manifests alone" do
       FileUtils.mkdir_p(File.join(config.artifacts_path, "runs", "precious"))
       manifest(run_id: "other")

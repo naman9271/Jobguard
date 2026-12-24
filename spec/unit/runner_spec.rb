@@ -301,6 +301,11 @@ RSpec.describe JobGuard::Runner do
     expect(result.assertions).to all(be_passed)
     expect(result.cleanup_complete).to be(false)
     expect(result.errors.first["category"]).to eq("cleanup")
+
+    require "jobguard/cleanup"
+    allow(JobGuard::Infrastructure::ProcessTable).to receive(:running?).and_return(false)
+    expect(JobGuard::Cleanup.new(config).call.map(&:action)).to eq([:cleaned])
+    expect(FileQueueAdapter.cleaned.size).to eq(1)
   end
 
   it "removes stubborn workers and their children" do

@@ -8,6 +8,7 @@ module JobGuard
     RUN_ID = /\A\d{14}-[0-9a-f]{10}\z/
 
     def initialize(config)
+      @config = config
       @root = File.join(config.artifacts_path, "runs")
     end
 
@@ -24,17 +25,18 @@ module JobGuard
       return Outcome.new(run_id: run_id, action: :skipped, detail: "not a plain directory") if File.symlink?(directory) || !File.directory?(directory)
 
       manifest = read_manifest(directory)
-      return Outcome.new(run_id: run_id, action: :skipped, detail: "its manifest is missing or belongs to another run") unless manifest&.fetch("run_id",
-                                                                                                                                               nil) == run_id
+      unless manifest.is_a?(Hash) && manifest["run_id"] == run_id
+        return Outcome.new(run_id: run_id, action: :skipped, detail: "its manifest is missing or belongs to another run")
+      end
       return Outcome.new(run_id: run_id, action: :skipped, detail: "its runner is still active") if runner_active?(manifest, run_id)
 
       stopped = stop_workers(run_id)
       return Outcome.new(run_id: run_id, action: :failed, detail: "some worker processes survived") if owned_processes(run_id).any?
 
-      queues = release_queues(manifest)
+      queues = release_queues(manifest, directory)
       FileUtils.remove_entry(directory)
       Outcome.new(run_id: run_id, action: :cleaned, detail: "stopped #{stopped} process(es), cleared #{queues} queue(s)")
-    rescue Error, SystemCallError => e
+    rescue StandardError => e
       Outcome.new(run_id: run_id, action: :failed, detail: Redactor.scrub("#{e.class}: #{e.message}"))
     end
 
@@ -74,17 +76,29 @@ module JobGuard
       end
     end
 
-    def release_queues(manifest)
+    def release_queues(manifest, directory)
       queues = manifest.fetch("resources", []).select { |item| item["type"] == "queue" && item["released_at"].nil? }.map { |item| item["id"] }
       queues = queues.select { |name| name.include?("jobguard_#{manifest["run_id"].delete("-")}") }
       return 0 if queues.empty?
 
       adapter = Adapters.fetch(manifest.fetch("adapter"))
       adapter.verify_installed!
-      queues.each { |name| adapter.cleanup!(QueueScope.new(name)) }
+      preflight = Infrastructure::Preflight.new(config: @config, adapter: adapter)
+      preflight.verify_hosts!
+      preflight.verify_ownership!
+      deliveries = recorded_deliveries(manifest["run_id"], directory)
+      queues.each { |name| adapter.cleanup!(QueueScope.new(name, deliveries)) }
       queues.size
     end
 
-    QueueScope = Data.define(:queue_name)
+    def recorded_deliveries(run_id, directory)
+      path = File.join(directory, "journal.jsonl")
+      return [] unless File.file?(path)
+
+      Infrastructure::EventJournal.new(path, run_id: run_id, source: "cleanup").events("enqueued").map { |event| Delivery.new(event["delivery_id"]) }
+    end
+
+    QueueScope = Data.define(:queue_name, :deliveries)
+    Delivery = Data.define(:id)
   end
 end
