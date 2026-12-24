@@ -1,0 +1,158 @@
+require "stringio"
+require "support/file_queue_adapter"
+require "jobguard/cli"
+require "jobguard/cleanup"
+
+RSpec.describe JobGuard::CLI do
+  let(:out) { StringIO.new }
+  let(:err) { StringIO.new }
+
+  around do |example|
+    FileQueue.directory = File.join(workspace, "queue")
+    with_env("FILE_QUEUE_DIR" => FileQueue.directory, "JOBGUARD_ADAPTER" => nil) { example.run }
+  end
+
+  def cli(*arguments)
+    described_class.start(arguments, out: out, err: err, input: StringIO.new)
+  end
+
+  def scenario_file(body)
+    File.join(workspace, "scenarios.rb").tap { |path| File.write(path, body) }
+  end
+
+  def run_file(body, *)
+    cli("run", "--app", workspace, "--adapter", "file_queue", "--file", scenario_file(body), *)
+  end
+
+  it "prints help and the version" do
+    expect(cli).to eq(0)
+    expect(cli("run", "--help")).to eq(0)
+    expect(cli("version")).to eq(0)
+    expect(out.string).to include("Exit codes", "--file PATH", JobGuard::VERSION)
+  end
+
+  it "answers misuse with exit code 2" do
+    [["fly"], ["run"], ["run", "--nope"], ["run", "extra"], ["run", "--file", "https://example.com/x.rb"], ["run", "--file", "missing.rb"],
+     ["run", "--format", "pdf"], ["compare", "--file", "x"]].each { |arguments| expect(cli(*arguments)).to eq(2) }
+    expect(err.string).to include("unknown command", "scenario files must be local paths")
+  end
+
+  it "refuses another environment before loading the application" do
+    FileUtils.mkdir_p(File.join(workspace, "config"))
+    File.write(File.join(workspace, "config/environment.rb"), "raise 'loaded'")
+
+    expect(with_env("RAILS_ENV" => "production") { cli("doctor", "--app", workspace, "--adapter", "file_queue") }).to eq(2)
+    expect(err.string).to include("refusing to run")
+  end
+
+  it "runs a file and writes the report" do
+    body = 'JobGuard.define("works") { JobGuard.scenario(:baseline).job(EffectJob, "x").expect("e", equals: 1) { FileQueueJob.effects("x") } }'
+    output = File.join(workspace, "out/report.json")
+
+    expect(run_file(body, "--format", "json", "--output", output)).to eq(0)
+    expect(JSON.parse(File.read(output))).to include("exit_code" => 0, "summary" => include("passed" => 1))
+  end
+
+  it "never uses the exit code of a violated expectation for broken Ruby" do
+    expect(run_file("nonsense(")).to eq(2)
+    expect(run_file("require 'no_such_library'")).to eq(2)
+    expect(run_file("raise 'token=abc123456'")).to eq(2)
+    expect(run_file('JobGuard.define("x") { nil.oops }')).to eq(2)
+    expect(err.string).to include("SyntaxError", "LoadError", "RuntimeError: token=[REDACTED]", "NoMethodError", "scenarios.rb:1")
+  end
+
+  it "keeps every result and applies exit code precedence" do
+    body = <<~RUBY
+      job = ->(id, name) { JobGuard.scenario(id).job(EffectJob, name) }
+      JobGuard.define("good") { job.(:baseline, "a").expect("e", equals: 1) { 1 } }
+      JobGuard.define("bad") { job.(:baseline, "b").expect("e", equals: 1) { 2 } }
+      JobGuard.define("unclear") { job.(:retry_after_failure, "c").fault(:raise_once, checkpoint: :nowhere).expect("e", equals: 1) { 1 } }
+    RUBY
+
+    expect(run_file(body, "--format", "json")).to eq(3)
+    expect(JSON.parse(out.string)["results"].map { |item| item["status"] }).to eq(%w[passed failed inconclusive])
+    JobGuard.reset!
+    expect(run_file(body, "--only", "bad")).to eq(1)
+  end
+
+  it "refuses files without usable scenarios" do
+    expect(run_file("")).to eq(2)
+    expect(run_file('JobGuard.define("x") { 42 }')).to eq(2)
+    expect(err.string).to include("no scenario matched", "must return JobGuard.scenario")
+  end
+
+  it "reports doctor checks and stops at the first failure" do
+    expect(cli("doctor", "--app", workspace, "--adapter", "file_queue")).to eq(0)
+    expect(with_env("JOBGUARD_ENABLED" => nil) { cli("doctor", "--app", workspace, "--adapter", "file_queue", "--format", "json") }).to eq(2)
+    checks = JSON.parse(out.string[/^\{.*\z/m])["checks"]
+    expect(checks.map { |check| check["ok"] }).to eq([true, false] + ([false] * 6))
+  end
+
+  it "lists capabilities" do
+    expect(cli("capabilities", "--app", workspace, "--adapter", "file_queue")).to eq(0)
+    expect(out.string).to include("yes baseline", "no  transaction_commit — files know nothing about transactions")
+  end
+
+  it "creates a configuration only when asked and never overwrites it" do
+    FileUtils.mkdir_p(File.join(workspace, "spec"))
+    path = File.join(workspace, "spec/jobguard/config.rb")
+
+    expect(cli("init", "--app", workspace)).to eq(2)
+    expect(File).not_to exist(path)
+    expect(cli("init", "--app", workspace, "--yes")).to eq(0)
+    File.write(path, "mine")
+    expect(cli("init", "--app", workspace, "--yes")).to eq(2)
+    expect(File.read(path)).to eq("mine")
+  end
+
+  describe JobGuard::Cleanup do
+    let(:config) { build_config }
+    let(:run_id) { "20261224000000-0123456789" }
+    let(:directory) { File.join(config.artifacts_path, "runs", run_id) }
+
+    def manifest(**changes)
+      FileUtils.mkdir_p(directory)
+      content = { "run_id" => run_id, "runner_pid" => 2**22, "adapter" => "file_queue",
+                  "resources" => [{ "type" => "queue", "id" => "jobguard_#{run_id.delete("-")}" }] }
+      File.write(File.join(directory, "manifest.json"), JSON.generate(content.merge(changes.transform_keys(&:to_s))))
+    end
+
+    it "stops only processes that carry the run id" do
+      manifest
+      owned = Process.spawn({ "JOBGUARD_RUN_ID" => run_id }, "sleep", "60")
+      other = Process.spawn({ "JOBGUARD_RUN_ID" => "someone-else" }, "sleep", "60")
+      reaper = Process.detach(owned)
+
+      expect(described_class.new(config).call.map(&:action)).to eq([:cleaned])
+      expect(reaper.value.termsig).to eq(Signal.list["TERM"])
+      expect(Process.kill(0, other)).to eq(1)
+      expect(File).not_to exist(directory)
+    ensure
+      Process.kill(:KILL, other)
+      Process.wait(other)
+    end
+
+    it "recognises a worker that hides its environment behind a new process title" do
+      manifest
+      handle = File.join(directory, JobGuard::Infrastructure::ResourceManifest::WORKER_HANDLE)
+      FileUtils.touch(handle)
+      owned = Process.spawn({ "JOBGUARD_RUN_ID" => nil }, "sleep", "60", 9 => handle)
+      reaper = Process.detach(owned)
+
+      expect(described_class.new(config).call.map(&:action)).to eq([:cleaned])
+      expect(reaper.value.termsig).to eq(Signal.list["TERM"])
+    end
+
+    it "leaves foreign directories, active runs and mismatched manifests alone" do
+      FileUtils.mkdir_p(File.join(config.artifacts_path, "runs", "precious"))
+      manifest(run_id: "other")
+      expect(described_class.new(config).call.map(&:action)).to eq([:skipped])
+
+      current = JobGuard::Runner.generate_run_id
+      FileUtils.mkdir_p(File.join(config.artifacts_path, "runs", current))
+      File.write(File.join(config.artifacts_path, "runs", current, "manifest.json"), JSON.generate("run_id" => current, "runner_pid" => Process.pid))
+      expect(described_class.new(config).call.map(&:detail)).to include("its runner is still active")
+      expect(Dir.children(File.join(config.artifacts_path, "runs"))).to include("precious", run_id, current)
+    end
+  end
+end

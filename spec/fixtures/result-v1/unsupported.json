@@ -1,0 +1,144 @@
+{
+  "schema_version": 1,
+  "jobguard_version": "0.1.0",
+  "run_id": "20261224042147-f2dfdf1ade",
+  "name": "unsupported",
+  "scenario": "retry_after_failure",
+  "catalogue_id": "S03",
+  "job": {
+    "class": "WebhookJob",
+    "argument_count": 1
+  },
+  "mode": "real_worker",
+  "adapter": {
+    "name": "solid_queue",
+    "version": "1.7.2",
+    "edition": null
+  },
+  "environment": {
+    "ruby": "3.4.13",
+    "platform": "x86_64-linux",
+    "rails": "8.1.4.1",
+    "queue_store": "postgresql"
+  },
+  "configuration": {
+    "environment": "test",
+    "adapter": "solid_queue",
+    "execution_mode": "real_worker",
+    "artifacts_dir": "tmp/jobguard",
+    "allow_destructive_faults": true,
+    "allowed_hosts": [
+      "127.0.0.1",
+      "localhost",
+      "redis",
+      "postgres"
+    ],
+    "require_owned_resources": true,
+    "worker_env": [],
+    "seed": 91390583,
+    "timeout_seconds": 30,
+    "boot_timeout_seconds": 30,
+    "shutdown_timeout_seconds": 2,
+    "teardown_timeout_seconds": 15,
+    "poll_interval_seconds": 0.05,
+    "settle_seconds": 0.5,
+    "recovery_window_seconds": 4,
+    "negative_window_seconds": 2,
+    "transaction_hold_seconds": 1
+  },
+  "status": "unsupported",
+  "job_outcome": "failed",
+  "expected_job_outcome": "completed",
+  "optional": false,
+  "seed": 91390583,
+  "started_at": "2026-12-24T04:21:47.154Z",
+  "finished_at": "2026-12-24T04:21:49.948Z",
+  "duration_ms": 2794,
+  "evidence": {
+    "deliveries": 1,
+    "attempts_observed": 1,
+    "cleanup_complete": true,
+    "required": [
+      {
+        "name": "fault fired at before_perform",
+        "satisfied": true,
+        "detail": null
+      },
+      {
+        "name": "the attempt failed because of the fault",
+        "satisfied": true,
+        "detail": "ArgumentError"
+      }
+    ],
+    "facts": {}
+  },
+  "assertions": [],
+  "violations": [],
+  "limitations": [],
+  "errors": [
+    {
+      "category": "unsupported",
+      "class": "JobGuard::UnsupportedError",
+      "message": "WebhookJob has no automatic retry for ArgumentError: the job ended as failed after one attempt"
+    }
+  ],
+  "timeline": [
+    {
+      "event": "worker_ready",
+      "at_ms": 1934,
+      "source": "worker",
+      "worker_id": "worker-1"
+    },
+    {
+      "event": "enqueued",
+      "at_ms": 2109,
+      "source": "runner",
+      "delivery": 1,
+      "ordinal": 1
+    },
+    {
+      "event": "attempt_started",
+      "at_ms": 2396,
+      "source": "worker",
+      "delivery": 1,
+      "attempt": 1
+    },
+    {
+      "event": "checkpoint_reached",
+      "at_ms": 2396,
+      "source": "worker",
+      "delivery": 1,
+      "attempt": 1,
+      "checkpoint": "before_perform"
+    },
+    {
+      "event": "fault_triggered",
+      "at_ms": 2396,
+      "source": "worker",
+      "delivery": 1,
+      "attempt": 1,
+      "checkpoint": "before_perform",
+      "fault": "raise_once"
+    },
+    {
+      "event": "attempt_failed",
+      "at_ms": 2397,
+      "source": "worker",
+      "delivery": 1,
+      "attempt": 1,
+      "error_class": "ArgumentError"
+    },
+    {
+      "event": "worker_stopped",
+      "at_ms": 2718,
+      "source": "runner",
+      "exit_status": 0,
+      "worker_id": "worker-1"
+    },
+    {
+      "event": "cleanup_completed",
+      "at_ms": 2791,
+      "source": "runner"
+    }
+  ]
+}

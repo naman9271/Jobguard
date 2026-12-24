@@ -1,0 +1,143 @@
+{
+  "schema_version": 1,
+  "jobguard_version": "0.1.0",
+  "run_id": "20261224041944-4eb06d0563",
+  "name": "inconclusive",
+  "scenario": "retry_after_failure",
+  "catalogue_id": "S03",
+  "job": {
+    "class": "ConfirmationEmailJob",
+    "argument_count": 1
+  },
+  "mode": "real_worker",
+  "adapter": {
+    "name": "sidekiq",
+    "version": "8.1.8",
+    "edition": "oss"
+  },
+  "environment": {
+    "ruby": "3.4.13",
+    "platform": "x86_64-linux",
+    "rails": "8.1.4.1",
+    "queue_store": "redis"
+  },
+  "configuration": {
+    "environment": "test",
+    "adapter": "sidekiq",
+    "execution_mode": "real_worker",
+    "artifacts_dir": "tmp/jobguard",
+    "allow_destructive_faults": true,
+    "allowed_hosts": [
+      "127.0.0.1",
+      "localhost",
+      "redis",
+      "postgres"
+    ],
+    "require_owned_resources": true,
+    "worker_env": [],
+    "seed": 482332077,
+    "timeout_seconds": 30,
+    "boot_timeout_seconds": 30,
+    "shutdown_timeout_seconds": 2,
+    "teardown_timeout_seconds": 15,
+    "poll_interval_seconds": 0.05,
+    "settle_seconds": 0.5,
+    "recovery_window_seconds": 4,
+    "negative_window_seconds": 2,
+    "transaction_hold_seconds": 1
+  },
+  "status": "inconclusive",
+  "job_outcome": "completed",
+  "expected_job_outcome": "completed",
+  "optional": false,
+  "seed": 482332077,
+  "started_at": "2026-12-24T04:19:44.090Z",
+  "finished_at": "2026-12-24T04:19:48.089Z",
+  "duration_ms": 3999,
+  "evidence": {
+    "deliveries": 1,
+    "attempts_observed": 1,
+    "cleanup_complete": true,
+    "required": [
+      {
+        "name": "fault fired at never_reached",
+        "satisfied": false,
+        "detail": "the worker never reached this checkpoint"
+      },
+      {
+        "name": "delivery 1 was picked up",
+        "satisfied": true,
+        "detail": "1 attempt(s) observed"
+      },
+      {
+        "name": "delivery 1 reached a final state",
+        "satisfied": true,
+        "detail": "job outcome: completed"
+      },
+      {
+        "name": "attempts ran outside the runner process",
+        "satisfied": true,
+        "detail": "1 worker process(es) observed"
+      }
+    ],
+    "facts": {}
+  },
+  "assertions": [
+    {
+      "name": "emails in the outbox",
+      "comparator": "equals",
+      "expected": 1,
+      "actual": 1,
+      "passed": true
+    }
+  ],
+  "violations": [],
+  "limitations": [],
+  "errors": [],
+  "timeline": [
+    {
+      "event": "worker_ready",
+      "at_ms": 1403,
+      "source": "worker",
+      "worker_id": "worker-1"
+    },
+    {
+      "event": "enqueued",
+      "at_ms": 1429,
+      "source": "runner",
+      "delivery": 1,
+      "ordinal": 1
+    },
+    {
+      "event": "attempt_started",
+      "at_ms": 1710,
+      "source": "worker",
+      "delivery": 1,
+      "attempt": 1
+    },
+    {
+      "event": "attempt_finished",
+      "at_ms": 1854,
+      "source": "worker",
+      "delivery": 1,
+      "attempt": 1
+    },
+    {
+      "event": "probe_observed",
+      "at_ms": 1912,
+      "source": "runner"
+    },
+    {
+      "event": "worker_stopped",
+      "at_ms": 3986,
+      "source": "runner",
+      "exit_status": 0,
+      "worker_id": "worker-1"
+    },
+    {
+      "event": "cleanup_completed",
+      "at_ms": 3995,
+      "source": "runner"
+    }
+  ]
+}
