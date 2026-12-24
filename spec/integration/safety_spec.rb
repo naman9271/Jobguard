@@ -64,7 +64,10 @@ RSpec.describe "safety" do
 
   it "refuses a test-looking database that lost its marker" do
     marker = "jobguard:owned:v1:rails_demo"
-    Demo.postgres { |db| db.exec("COMMENT ON DATABASE jobguard_demo_test IS NULL") }
+    Demo.postgres do |db|
+      db.exec("INSERT INTO orders (amount_cents, created_at, updated_at) VALUES (4200, now(), now())")
+      db.exec("COMMENT ON DATABASE jobguard_demo_test IS NULL")
+    end
 
     expect(refuse("doctor", "--adapter", "sidekiq").out).to include('database "primary" has no JobGuard ownership marker')
     expect(refuse("claim", "--adapter", "sidekiq", "--yes").err).to include("already contains data")
