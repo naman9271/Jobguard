@@ -61,6 +61,7 @@ module JobGuard
         {
           "run_id" => run_id,
           "runner_pid" => Process.pid,
+          "machine" => RunLock.machine,
           "adapter" => @adapter&.to_s,
           "resources" => @resources.map do |resource|
             { "type" => resource.type, "id" => resource.id, "created_at" => resource.created_at, "released_at" => resource.released_at }

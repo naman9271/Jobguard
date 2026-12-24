@@ -1,6 +1,6 @@
 module JobGuard
   class AttemptLog
-    Attempt = Struct.new(:id, :delivery_id, :pid, :execution, :state, :error_class, :started_index, :ended_index, keyword_init: true) do
+    Attempt = Struct.new(:id, :delivery_id, :job_class, :pid, :execution, :state, :error_class, :started_index, :ended_index, keyword_init: true) do
       def finished?
         state == :finished
       end
@@ -45,7 +45,7 @@ module JobGuard
     def apply(event)
       if event.type == "attempt_started"
         @attempts[event["attempt_id"]] = Attempt.new(
-          id: event["attempt_id"], delivery_id: event["delivery_id"], pid: event.pid,
+          id: event["attempt_id"], delivery_id: event["delivery_id"], job_class: event["job_class"], pid: event.pid,
           execution: event["execution"], state: :running, started_index: event.index
         )
       elsif ENDINGS.key?(event.type)

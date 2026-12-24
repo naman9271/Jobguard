@@ -7,6 +7,15 @@ module JobGuard
         %i[terminate_worker]
       end
 
+      def self.takes_dependency?
+        true
+      end
+
+      def execute(session)
+        super
+        require_dependency(session) if spec.dependency
+      end
+
       private
 
       def interrupt(session, held)

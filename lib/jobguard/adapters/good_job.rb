@@ -15,7 +15,7 @@ module JobGuard
           adapter: :good_job, version: ::GoodJob::VERSION, tested_versions: TESTED_VERSIONS,
           features: { native_jobs: false, automatic_recovery_after_kill: true }
         ) do |entry|
-          entry.support(:baseline, :duplicate_replay, :retry_after_failure, :retry_exhaustion, :dependency_failure)
+          entry.support(:baseline, :duplicate_replay, :retry_after_failure, :retry_exhaustion, :dependency_failure, :fault_injection, :workflow)
           entry.support(:concurrent_replay, note: "concurrency controls on the job can prevent overlap, which reports inconclusive")
           entry.support(:transaction_commit, :transaction_rollback, note: "jobs live in the application database and follow its transactions")
           entry.support(:worker_interrupt, note: "an unfinished job is unlocked on shutdown and picked up again")
@@ -55,6 +55,10 @@ module JobGuard
         "postgresql"
       end
 
+      def queue_record
+        ::GoodJob::Job
+      end
+
       def topology
         same = ::GoodJob::Job.connection_db_config.database == ::ActiveRecord::Base.connection_db_config.database
         same ? "shared" : "separate"
@@ -86,7 +90,7 @@ module JobGuard
 
         case job.status
         when :succeeded then Observation.of(:finished)
-        when :discarded then Observation.of(:failed, "discarded with an error")
+        when :discarded then job.error_event.to_s == "handled" ? Observation.of(:finished) : Observation.of(:failed, "discarded with an error")
         when :running then Observation.of(:running)
         when :scheduled then Observation.of(:scheduled)
         when :retried then Observation.of(:retrying, "active_job")
@@ -103,7 +107,7 @@ module JobGuard
       end
 
       def cleanup!(session)
-        ::GoodJob::Job.where(queue_name: session.queue_name).or(::GoodJob::Job.where(active_job_id: session.deliveries.map(&:id))).find_each(&:destroy!)
+        ::GoodJob::Job.where(queue_name: session.queue_name).or(::GoodJob::Job.where(active_job_id: session.owned_jobs.map(&:id))).find_each(&:destroy!)
       end
 
       private

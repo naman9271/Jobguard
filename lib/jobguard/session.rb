@@ -4,8 +4,9 @@ require "timeout"
 
 module JobGuard
   class Session
+    attr_accessor :workflow_report
     attr_reader :run_id, :config, :spec, :adapter, :supervisor, :manifest, :journal, :plan, :evidence, :deliveries,
-                :limitations, :outcomes, :dependency, :deadline, :run_dir
+                :limitations, :outcomes, :child_outcomes, :dependency, :deadline, :run_dir
 
     def initialize(run_id:, config:, spec:, adapter:)
       @run_id = run_id
@@ -20,6 +21,7 @@ module JobGuard
       @extra_env = {}
       @worker_sequence = 0
       @backend_retries = {}
+      @child_outcomes = {}
     end
 
     def target
@@ -35,17 +37,20 @@ module JobGuard
     end
 
     def prepare!
-      @run_dir = File.join(config.artifacts_path, "runs", run_id)
-      FileUtils.mkdir_p(File.dirname(run_dir))
-      Dir.mkdir(run_dir, 0o700)
+      create_run_directory
+      @endpoints = preflight.endpoints if adapter.real_worker?
       @manifest = Infrastructure::ResourceManifest.new(
         File.join(run_dir, Infrastructure::ResourceManifest::FILE_NAME), run_id: run_id, adapter: adapter.name
       )
       @journal = Infrastructure::EventJournal.create(File.join(run_dir, "journal.jsonl"), run_id: run_id)
       @plan = Faults::Plan.new(run_id: run_id, directory: run_dir, faults: spec.scenario.faults(self))
       plan.write(File.join(run_dir, "plan.json"))
-      manifest.register(:queue, queue_name) { adapter.cleanup!(self) } if adapter.real_worker?
+      manifest.register(:queue, queue_name) { clear_queue } if adapter.real_worker?
       start_dependency if spec.dependency
+    end
+
+    def unlock
+      @run_lock&.release
     end
 
     def begin_deadline!
@@ -98,7 +103,36 @@ module JobGuard
     end
 
     def attempt_log
-      AttemptLog.new(journal.events)
+      events = journal.events
+      return @attempt_log if @attempt_log && @attempt_log.events.size == events.size
+
+      @attempt_log = AttemptLog.new(events)
+    end
+
+    def children
+      return [] unless journal
+
+      Children.list(journal.events, deliveries)
+    end
+
+    def owned_jobs
+      deliveries + children
+    end
+
+    def children_settled?(within: deadline)
+      quiet_since = nil
+      settled = within.wait_until(interval: config.poll_interval_seconds) do
+        verify_run!
+        settle_pending_children
+        if children.all? { |child| child_outcomes.key?(child.id) }
+          quiet_since ||= Deadline::MONOTONIC.call
+          Deadline::MONOTONIC.call - quiet_since >= config.settle_seconds
+        else
+          quiet_since = nil
+          false
+        end
+      end
+      settled ? true : false
     end
 
     def attempts(handle = nil)
@@ -192,6 +226,33 @@ module JobGuard
 
     private
 
+    def create_run_directory
+      @run_dir = File.join(config.artifacts_path, "runs", run_id)
+      FileUtils.mkdir_p(File.dirname(run_dir))
+      Dir.mkdir(run_dir, 0o700)
+      @run_lock = Infrastructure::RunLock.new(run_dir)
+    end
+
+    def preflight
+      Infrastructure::Preflight.new(config: config, adapter: adapter)
+    end
+
+    def clear_queue
+      raise OwnershipError, "the Redis or database settings changed during the run, so its queue was not cleared" unless preflight.endpoints == @endpoints
+
+      adapter.cleanup!(self)
+    end
+
+    def settle_pending_children
+      pending = children.reject { |child| child_outcomes.key?(child.id) }
+      pending.each do |child|
+        outcome = settlement.outcome(child)
+        next if outcome.nil? || (outcome == :missing && attempt_log.attempts(child.parent_id).any?(&:running?))
+
+        child_outcomes[child.id] = outcome
+      end
+    end
+
     def stop_worker(worker)
       report = supervisor.stop(worker, deadline: teardown_deadline)
       journal.append("worker_stopped", worker_id: worker.id, exit_status: report.exit_status, signal: report.signal)
@@ -204,19 +265,18 @@ module JobGuard
 
     def start_dependency
       settings = spec.dependency
-      @dependency = Infrastructure::HttpFixture.new(plan: settings.fetch(:plan), timeout_hold: settings.fetch(:timeout_hold)) do |request|
-        journal.append("dependency_request", **request.to_h.transform_keys(&:to_sym))
+      @dependency = Infrastructure::HttpFixture.new(**settings.slice(:plan, :timeout_hold, :slow_by)) do |request|
+        journal.append("dependency_request", name: settings.fetch(:name), **request.to_h.transform_keys(&:to_sym))
       end.start
       manifest.register(:http_fixture, dependency.port) { dependency.stop }
       @extra_env[settings.fetch(:env)] = dependency.url
     end
 
     def write_worker_settings
-      preflight = Infrastructure::Preflight.new(config: config, adapter: adapter)
       settings = adapter.worker_settings(self).merge(
         "adapter" => adapter.name, "app_root" => config.app_path, "runner_pid" => Process.pid, "seed" => config.seed,
         "library" => Adapters.library(adapter.name), "allowed_hosts" => config.allowed_hosts,
-        "owner" => preflight.owner, "endpoints" => preflight.endpoints
+        "owner" => preflight.owner, "endpoints" => @endpoints, "follow_children" => spec.scenario.follows_children?
       )
       Infrastructure::AtomicFile.write(File.join(run_dir, "worker.json"), JSON.generate(settings))
     end

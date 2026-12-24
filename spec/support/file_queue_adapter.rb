@@ -28,10 +28,14 @@ module FileQueue
 
   class Backend < ActiveJob::QueueAdapters::AbstractAdapter
     def enqueue(job)
+      return if job.is_a?(RefusedJob)
+
+      job.provider_job_id = job.job_id
       FileQueue.push("ready", job.serialize)
     end
 
     def enqueue_at(job, timestamp)
+      job.provider_job_id = job.job_id
       FileQueue.push("scheduled", job.serialize.merge("run_at" => timestamp))
     end
   end
@@ -144,6 +148,156 @@ class ChattyJob < FileQueueJob
   end
 end
 
+class FamilyJob < FileQueueJob
+  retry_on JobGuard::InjectedFault, wait: 0.05.seconds, attempts: 3
+
+  def perform(name, once)
+    EffectJob.perform_later(name) if !once || executions == 1
+    EffectJob.set(queue: "elsewhere").perform_later(name) unless once
+    ActiveJob.perform_all_later(OnceJob.new(name)) if once && executions == 1
+  end
+end
+
+class SlowJob < FileQueueJob
+  def perform(name)
+    sleep(0.6)
+    self.class.effect(name)
+  end
+end
+
+class InlineParentJob < FileQueueJob
+  def perform(name)
+    OnceJob.perform_now(name)
+  end
+end
+
+class RefusedJob < FileQueueJob
+  def perform(*); end
+end
+
+class RefusingParentJob < FileQueueJob
+  def perform(_name)
+    RefusedJob.perform_later
+  end
+end
+
+class ThreadParentJob < FileQueueJob
+  def perform(name)
+    Thread.new { OnceJob.perform_later(name) }.join
+  end
+end
+
+class EarlyParentJob < FileQueueJob
+  def perform(name)
+    OnceJob.perform_later(name)
+    sleep(0.5)
+  end
+end
+
+class DedupedParentJob < FileQueueJob
+  def perform(name)
+    return unless self.class.effects("root").zero?
+
+    self.class.effect("root")
+    OnceJob.set(wait: 0.4.seconds).perform_later(name)
+  end
+end
+
+class FanParentJob < FileQueueJob
+  def perform(name, patient)
+    DiscardingJob.perform_later(name)
+    2.times { DiscardingJob.set(wait: 0.9.seconds).perform_later(name) } unless patient
+    2.times { DiscardingJob.perform_later(name) } if patient
+    3.times { OnceJob.set(wait: 0.6.seconds).perform_later(name) }
+  end
+end
+
+class TripleJob < FileQueueJob
+  def perform(name)
+    3.times { self.class.effect(name) if self.class.effects(name) < 3 }
+  end
+end
+
+module Token
+  class RefreshJob < FileQueueJob
+    retry_on JobGuard::InjectedFault, wait: 0.05.seconds, attempts: 3
+
+    def perform(name)
+      self.class.effect(name)
+    end
+  end
+end
+
+class RoutedRetryJob < FileQueueJob
+  retry_on JobGuard::InjectedFault, wait: 0.05.seconds, attempts: 3, queue: "low"
+
+  def perform(name)
+    self.class.effect(name)
+  end
+end
+
+class TransactionJob < FileQueueJob
+  retry_on StandardError, wait: 0.05.seconds, attempts: 4
+
+  def perform(url, key)
+    require "net/http"
+    Net::HTTP.post(URI(ENV.fetch(url)), "{}", "Idempotency-Key" => key)
+    self.class.effect(key)
+  end
+end
+
+class LookupJob < FileQueueJob
+  retry_on StandardError, wait: 0.05.seconds, attempts: 5
+
+  def perform(url)
+    require "net/http"
+    base = URI(ENV.fetch(url))
+    raise "refused" unless Net::HTTP.get_response(URI.join(base, "/charges/1")).is_a?(Net::HTTPSuccess)
+
+    answer = Net::HTTP.post(URI.join(base, "/charges"), "{}", "Idempotency-Key" => "charge-1")
+    raise "refused" unless answer.is_a?(Net::HTTPSuccess)
+  end
+end
+
+class HandlingJob < FileQueueJob
+  rescue_from(ArgumentError) { self.class.effect("handled") }
+
+  def perform(_name)
+    raise ArgumentError
+  end
+end
+
+class GivingUpJob < FileQueueJob
+  retry_on(ArgumentError, wait: 0.05.seconds, attempts: 2) { effect("gave up") }
+
+  def perform(_name)
+    raise ArgumentError
+  end
+end
+
+class TornJournalJob < FileQueueJob
+  def perform(name)
+    self.class.effect(name)
+    File.open(File.join(ENV.fetch("JOBGUARD_RUN_DIR"), "journal.jsonl"), "a") { |file| file.puts(%({"type":"attempt_star)) }
+  end
+end
+
+class LedgerJob < FileQueueJob
+  retry_on StandardError, wait: 0.05.seconds, attempts: 4
+
+  def perform(name)
+    require "active_record"
+    ActiveRecord::Base.establish_connection(adapter: "sqlite3", database: File.join(FileQueue.root, "ledger.sqlite3"))
+    ActiveRecord::Base.connection.execute("CREATE TABLE IF NOT EXISTS entries (name TEXT)")
+    ActiveRecord::Base.transaction { ActiveRecord::Base.connection.execute("INSERT INTO entries VALUES ('#{name}')") }
+  end
+
+  def self.entries
+    require "sqlite3"
+    SQLite3::Database.new(File.join(FileQueue.root, "ledger.sqlite3")) { |database| return database.get_first_value("SELECT COUNT(*) FROM entries") }
+  end
+end
+
 class HangingJob < FileQueueJob
   def perform(_name)
     sleep
@@ -151,6 +305,8 @@ class HangingJob < FileQueueJob
 end
 
 class FileQueueAdapter < JobGuard::Adapters::Base
+  ADAPTER_CLASSES = ["FileQueue::Backend"].freeze
+
   class << self
     attr_accessor :cleaned, :extra_stores
   end
@@ -203,6 +359,7 @@ class FileQueueAdapter < JobGuard::Adapters::Base
 
   def run_worker(runtime, settings)
     exit!(7) if ENV["FILE_QUEUE_BOOT"] == "crash"
+    follow_jobs(runtime, settings)
     trap(:TERM) { @stopping = true unless settings["ignore_term"] }
     spawn("sleep", "300") if ENV.key?("FILE_QUEUE_CHILD")
     sleep if ENV["FILE_QUEUE_BOOT"] == "hang"
@@ -251,8 +408,10 @@ class FileQueueAdapter < JobGuard::Adapters::Base
       data = JSON.parse(File.read(path))
       next if data["run_at"] > Time.now.to_f
 
+      claimed = "#{path}.#{Process.pid}"
+      File.rename(path, claimed)
       FileQueue.push("ready", data.except("run_at"))
-      File.delete(path)
+      File.delete(claimed)
     end
   rescue Errno::ENOENT
     nil

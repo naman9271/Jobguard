@@ -5,8 +5,27 @@ module JobGuard
     ATTRIBUTES = %i[
       run_id name scenario catalogue_id job_class argument_count mode adapter environment configuration status job_outcome expected_outcome
       optional seed started_at finished_at duration_ms requirements facts deliveries attempts cleanup_complete
-      assertions violations limitations errors timeline
+      assertions violations limitations errors timeline timeline_notes definition fingerprint lineage dependencies idempotency workflow
     ].freeze
+
+    COLLECTIONS = %i[timeline timeline_notes lineage dependencies].freeze
+
+    def self.load(document)
+      data = document.transform_keys(&:to_s)
+      evidence = data.fetch("evidence")
+      job = data.fetch("job")
+      new(
+        **%w[
+          run_id name scenario catalogue_id mode adapter environment configuration job_outcome optional seed started_at finished_at duration_ms
+          violations limitations errors timeline timeline_notes definition fingerprint lineage dependencies idempotency workflow
+        ].to_h { |key| [key.to_sym, data[key]] },
+        status: data.fetch("status").to_sym, expected_outcome: data["expected_job_outcome"],
+        job_class: job["class"], argument_count: job["argument_count"], deliveries: evidence.fetch("deliveries"),
+        attempts: evidence.fetch("attempts_observed"), cleanup_complete: evidence.fetch("cleanup_complete"), facts: evidence.fetch("facts"),
+        requirements: evidence.fetch("required").map { |item| Evidence::Requirement.new(**item.transform_keys(&:to_sym)) },
+        assertions: data.fetch("assertions").map { |item| Assertions::Assertion.new(**item.transform_keys(&:to_sym)) }
+      )
+    end
 
     attr_reader(*ATTRIBUTES)
     attr_accessor :report_path
@@ -22,11 +41,16 @@ module JobGuard
       )
     end
 
+    def self.unavailable(adapter:, message:)
+      broken(name: "every scenario", adapter: adapter, config: Configuration.new, error: Error.new(message))
+    end
+
     def initialize(**attributes)
       unknown = attributes.keys - ATTRIBUTES
       raise ArgumentError, "unknown result attributes: #{unknown.join(", ")}" if unknown.any?
 
       ATTRIBUTES.each { |name| instance_variable_set(:"@#{name}", attributes[name]) }
+      COLLECTIONS.each { |name| instance_variable_set(:"@#{name}", []) if public_send(name).nil? }
       raise ArgumentError, "unknown status #{status.inspect}" unless Status::ALL.include?(status)
     end
 
@@ -74,9 +98,11 @@ module JobGuard
           environment: environment, configuration: configuration, status: status, job_outcome: job_outcome,
           expected_job_outcome: expected_outcome, optional: optional, seed: seed, started_at: started_at, finished_at: finished_at,
           duration_ms: duration_ms, evidence: evidence, assertions: assertions.map(&:to_h), violations: violations,
-          limitations: limitations, errors: errors, timeline: timeline
+          limitations: limitations, errors: errors, timeline: timeline,
+          timeline_notes: timeline_notes, definition: definition, fingerprint: fingerprint, lineage: lineage,
+          dependencies: dependencies, idempotency: idempotency, workflow: workflow
         }
-      ).merge("run_id" => run_id, "started_at" => started_at, "finished_at" => finished_at)
+      ).merge("run_id" => run_id, "started_at" => started_at, "finished_at" => finished_at, "fingerprint" => fingerprint)
     end
 
     def inspect

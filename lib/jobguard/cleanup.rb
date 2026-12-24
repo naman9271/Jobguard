@@ -5,7 +5,8 @@ module JobGuard
   class Cleanup
     Outcome = Data.define(:run_id, :action, :detail)
 
-    RUN_ID = /\A\d{14}-[0-9a-f]{10}\z/
+    OWNED = %w[enqueued child_enqueued child_refused].freeze
+    ACTIVE = "its runner is still active, or ran on another machine or before a restart less than #{2 * Configuration::MAX_DURATION / 3600} hours ago".freeze
 
     def initialize(config)
       @config = config
@@ -15,7 +16,7 @@ module JobGuard
     def call
       return [] unless File.directory?(@root)
 
-      Dir.children(@root).grep(RUN_ID).sort.map { |run_id| recover(run_id) }
+      Dir.children(@root).grep(Runner::RUN_ID).sort.map { |run_id| recover(run_id) }
     end
 
     private
@@ -28,7 +29,7 @@ module JobGuard
       unless manifest.is_a?(Hash) && manifest["run_id"] == run_id
         return Outcome.new(run_id: run_id, action: :skipped, detail: "its manifest is missing or belongs to another run")
       end
-      return Outcome.new(run_id: run_id, action: :skipped, detail: "its runner is still active") if runner_active?(manifest, run_id)
+      return Outcome.new(run_id: run_id, action: :skipped, detail: ACTIVE) if runner_active?(manifest, run_id)
 
       stopped = stop_workers(run_id)
       return Outcome.new(run_id: run_id, action: :failed, detail: "some worker processes survived") if owned_processes(run_id).any?
@@ -47,8 +48,8 @@ module JobGuard
     end
 
     def runner_active?(manifest, run_id)
-      pid = manifest["runner_pid"]
-      return false unless pid.is_a?(Integer) && Infrastructure::ProcessTable.running?(pid)
+      return true if Infrastructure::RunLock.held?(File.join(@root, run_id))
+      return false if manifest["machine"] == Infrastructure::RunLock.machine
 
       started = Time.utc(*run_id[0, 14].scan(/\A(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)/).first.map(&:to_i))
       Time.now.utc - started < Configuration::MAX_DURATION * 2
@@ -95,10 +96,15 @@ module JobGuard
       path = File.join(directory, "journal.jsonl")
       return [] unless File.file?(path)
 
-      Infrastructure::EventJournal.new(path, run_id: run_id, source: "cleanup").events("enqueued").map { |event| Delivery.new(event["delivery_id"]) }
+      events = Infrastructure::EventJournal.new(path, run_id: run_id, source: "cleanup").events
+      events.select { |event| OWNED.include?(event.type) }.map { |event| event["delivery_id"] }.uniq.map { |id| Delivery.new(id) }
     end
 
-    QueueScope = Data.define(:queue_name, :deliveries)
+    QueueScope = Data.define(:queue_name, :deliveries) do
+      def owned_jobs
+        deliveries
+      end
+    end
     Delivery = Data.define(:id)
   end
 end

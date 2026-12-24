@@ -17,6 +17,18 @@ module JobGuard
         def fault_required?
           false
         end
+
+        def several_faults?
+          false
+        end
+
+        def repeatable?
+          false
+        end
+
+        def takes_dependency?
+          false
+        end
       end
 
       attr_reader :spec
@@ -42,6 +54,10 @@ module JobGuard
       end
 
       def interrupts_worker?
+        false
+      end
+
+      def follows_children?
         false
       end
 
@@ -75,19 +91,37 @@ module JobGuard
 
       private
 
-      def build_fault(session, definition, limit: 1, parties: nil, hold_seconds: nil)
+      def build_fault(session, definition, id: "fault-1", limit: 1, parties: nil, hold_seconds: nil)
         lifetime = spec.timeout + session.config.boot_timeout_seconds + session.config.teardown_timeout_seconds
         Faults::Fault.new(
-          id: "fault-1", type: definition.type.to_s, checkpoint: definition.checkpoint, job_class: spec.target.class_name,
+          id: id, type: definition.type.to_s, checkpoint: definition.checkpoint, job_class: definition.job_class || spec.target.class_name,
           limit: limit, attempt: definition.attempt, error_class: definition.error_class, parties: parties,
-          hold_seconds: hold_seconds, expires_at: (Time.now + lifetime).utc.iso8601
+          hold_seconds: hold_seconds, expires_at: (Time.now + lifetime).utc.iso8601, seconds: definition.seconds
         )
       end
 
       def require_known_error(faults)
-        return if faults.none? { |event| event["unknown_error"] }
+        unknown = faults.find { |event| event["unknown_error"] }
+        return unless unknown
 
-        raise ConfigurationError, "the worker does not know #{spec.fault.error_class}; define it in a file your application loads"
+        name = unknown_error_name(unknown)
+        raise ConfigurationError, "the worker does not know #{name}; define it in a file your application loads"
+      end
+
+      def unknown_error_name(event)
+        spec.faults.find { |fault| fault.checkpoint == event["checkpoint"] && fault.error_class }&.error_class
+      end
+
+      def require_dependency(session)
+        fixture = session.dependency
+        session.evidence.record("requests", fixture.requests.size)
+        session.evidence.record("accepted_requests", fixture.accepted_requests)
+        session.evidence.record("accepted_effects", fixture.accepted_effects)
+        session.evidence.require("the job called the local dependency", fixture.requests.any?, "#{fixture.requests.size} request(s)")
+        return unless fixture.planned_failures.positive?
+
+        served = fixture.failed_requests
+        session.evidence.require("every planned failure was served", served >= fixture.planned_failures, "#{served} of #{fixture.planned_failures}")
       end
 
       def deliver_and_settle(session)

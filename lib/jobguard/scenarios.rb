@@ -13,10 +13,14 @@ module JobGuard
     autoload :HardKill, "jobguard/scenarios/hard_kill"
     autoload :RetryExhaustion, "jobguard/scenarios/retry_exhaustion"
     autoload :DependencyFailure, "jobguard/scenarios/dependency_failure"
+    autoload :InjectedFaults, "jobguard/scenarios/injected_faults"
+    autoload :Overlap, "jobguard/scenarios/overlap"
+    autoload :Workflow, "jobguard/scenarios/workflow"
+    autoload :FaultInjection, "jobguard/scenarios/fault_injection"
 
     CLASSES = %i[
       Baseline DuplicateReplay RetryAfterFailure ConcurrentReplay TransactionCommit TransactionRollback
-      WorkerInterrupt HardKill RetryExhaustion DependencyFailure
+      WorkerInterrupt HardKill RetryExhaustion DependencyFailure Workflow FaultInjection
     ].freeze
 
     def self.all

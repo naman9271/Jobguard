@@ -4,17 +4,23 @@ require "digest"
 module JobGuard
   module Infrastructure
     class HttpFixture
-      ACTIONS = %i[ok timeout accept_then_drop].freeze
+      ACTIONS = %i[ok slow timeout reset accept_then_drop].freeze
+      SUCCESSES = %i[ok slow].freeze
+      LOOKUPS = %w[GET HEAD OPTIONS TRACE].freeze
       MAX_BODY = 1024 * 1024
       READ_TIMEOUT = 5
 
       Request = Data.define(:index, :verb, :path, :action, :status, :accepted, :duplicate, :key_digest) do
+        def effect?
+          HttpFixture.effect?(verb)
+        end
+
         def accepted?
           accepted
         end
 
         def failed?
-          action != :ok
+          !SUCCESSES.include?(action)
         end
 
         def to_h
@@ -35,13 +41,18 @@ module JobGuard
         raise DefinitionError, "a dependency plan is a list of HTTP status codes or #{ACTIONS.map(&:inspect).join(", ")}"
       end
 
-      def self.failures_in(plan)
-        plan.count { |step| step != :ok && !(step.is_a?(Integer) && step < 400) }
+      def self.effect?(verb)
+        !LOOKUPS.include?(verb)
       end
 
-      def initialize(plan:, timeout_hold: 2, &observer)
+      def self.failures_in(plan)
+        plan.count { |step| !SUCCESSES.include?(step) && !(step.is_a?(Integer) && step < 400) }
+      end
+
+      def initialize(plan:, timeout_hold: 2, slow_by: 0.5, &observer)
         @plan = self.class.validate_plan!(plan)
         @timeout_hold = timeout_hold
+        @slow_by = slow_by
         @observer = observer
         @requests = []
         @keys = {}
@@ -69,8 +80,12 @@ module JobGuard
         requests.count(&:accepted?)
       end
 
-      def accepted_effects
-        requests.count { |request| request.accepted? && !request.duplicate }
+      def accepted_effects(path = nil)
+        requests.count { |request| request.effect? && request.accepted? && !request.duplicate && (path.nil? || request.path == path) }
+      end
+
+      def distinct_keys
+        requests.select(&:effect?).map { |request| request.key_digest || "missing-#{request.index}" }.uniq.size
       end
 
       def failed_requests
@@ -137,13 +152,13 @@ module JobGuard
         request = @mutex.synchronize do
           step = @plan.fetch(@requests.size, :ok)
           action = step.is_a?(Integer) ? :status : step
-          status = { ok: 200, status: step }[action]
+          status = { ok: 200, slow: 200, status: step }[action]
           accepted = action == :accept_then_drop || (!status.nil? && status.between?(200, 299))
           digest = key && Digest::SHA256.hexdigest(key)[0, 12]
           duplicate = accepted && !digest.nil? && @keys.key?(digest)
           @keys[digest] = true if accepted && digest
           Request.new(
-            index: @requests.size + 1, verb: verb, path: path, action: status && status < 400 ? :ok : action,
+            index: @requests.size + 1, verb: verb, path: path, action: action == :status && status < 400 ? :ok : action,
             status: status, accepted: accepted, duplicate: duplicate, key_digest: digest
           ).tap { |entry| @requests << entry }
         end
@@ -153,11 +168,18 @@ module JobGuard
 
       def respond(socket, request)
         return if request.action == :accept_then_drop
+        return reset(socket) if request.action == :reset
         return sleep(@timeout_hold) if request.action == :timeout
+
+        sleep(@slow_by) if request.action == :slow
 
         body = %({"request":#{request.index},"duplicate":#{request.duplicate}})
         headers = ["HTTP/1.1 #{request.status} Fixture", "Content-Type: application/json", "Content-Length: #{body.bytesize}", "Connection: close"]
         socket.write("#{headers.join("\r\n")}\r\n\r\n#{body}")
+      end
+
+      def reset(socket)
+        socket.setsockopt(Socket::SOL_SOCKET, Socket::SO_LINGER, [1, 0].pack("ii"))
       end
     end
   end

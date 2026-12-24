@@ -32,9 +32,12 @@ module JobGuard
           ActiveSupport::Notifications.subscribe(notification) do |*, payload|
             runtime.journal.append(
               event, delivery_id: payload[:job].job_id, mechanism: "active_job",
-                     error_class: payload[:error]&.class&.name
+                     error_class: payload[:error]&.class&.name, wait: payload[:wait]&.to_f
             )
           end
+        end
+        ActiveSupport::Notifications.subscribe("perform.active_job") do |*, payload|
+          runtime.performed(payload[:job].job_id, payload[:exception_object])
         end
       end
     end

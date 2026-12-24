@@ -3,7 +3,11 @@ require "time"
 
 module JobGuard
   module Faults
-    Fault = Data.define(:id, :type, :checkpoint, :job_class, :limit, :attempt, :error_class, :parties, :hold_seconds, :expires_at) do
+    Fault = Data.define(:id, :type, :checkpoint, :job_class, :limit, :attempt, :error_class, :parties, :hold_seconds, :expires_at, :seconds) do
+      def initialize(seconds: nil, **)
+        super
+      end
+
       def applies_to?(checkpoint_name, attempt, now: Time.now)
         return false unless checkpoint == checkpoint_name.to_s
         return false if job_class && (attempt.nil? || attempt.job_class != job_class)
@@ -18,8 +22,11 @@ module JobGuard
     end
 
     class Plan
-      TYPES = %i[raise_once raise_always barrier terminate_worker kill_worker].freeze
-      BUILT_IN_CHECKPOINTS = %w[before_perform after_perform].freeze
+      TYPES = %i[raise_once raise_times raise_always delay barrier terminate_worker kill_worker].freeze
+      TRANSACTION_CHECKPOINTS = %w[before_transaction before_commit after_commit].freeze
+      REQUEST_CHECKPOINTS = %w[before_request after_response].freeze
+      AUTOMATIC_CHECKPOINTS = (TRANSACTION_CHECKPOINTS + REQUEST_CHECKPOINTS).freeze
+      BUILT_IN_CHECKPOINTS = (%w[before_perform after_perform] + AUTOMATIC_CHECKPOINTS).freeze
       CHECKPOINT_FORMAT = /\A[a-z][a-z0-9_]{0,63}\z/
 
       attr_reader :run_id, :directory, :faults

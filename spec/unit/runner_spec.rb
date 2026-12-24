@@ -142,7 +142,8 @@ RSpec.describe JobGuard::Runner do
     expect(result).to be_success
     expect(result.attempts).to eq(2)
     expect(result.timeline.size).to eq(200)
-    expect(result.limitations.join).to include("first 200 of")
+    expect(result.timeline_notes.join).to include("shows 200 of").and include("checkpoint_reached")
+    expect(result.timeline.map { |event| event["event"] }).to include("fault_triggered", "retry_observed", "cleanup_completed")
   end
 
   it "proves overlap or stays inconclusive" do

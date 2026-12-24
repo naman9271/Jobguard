@@ -1,6 +1,8 @@
 require "jobguard"
 require "jobguard/worker/runtime"
 require "jobguard/worker/instrumentation"
+require "jobguard/worker/lineage"
+require "jobguard/worker/hooks"
 
 module JobGuard
   module Worker
@@ -17,6 +19,7 @@ module JobGuard
         runtime = build_runtime(env)
         JobGuard.worker_runtime = runtime
         Instrumentation.install(runtime)
+        Hooks.install(runtime, runtime.plan)
         watch_runner(settings.fetch("runner_pid"))
         require settings["library"] if settings["library"]
         Adapters.fetch(settings.fetch("adapter").to_sym).run_worker(runtime, settings)

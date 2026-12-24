@@ -67,9 +67,23 @@ module JobGuard
         preflight.verify_ownership!
         moved = preflight.endpoints.reject { |role, fingerprint| settings.fetch("endpoints")[role] == fingerprint }.keys
         raise UnsafeEndpointError, "#{moved.join(", ")} is not the one the runner uses" if moved.any?
+
+        follow_jobs(runtime, settings)
       rescue PreflightError => e
         runtime.journal.append("worker_rejected", worker_id: runtime.worker_id, message: Redactor.scrub(e.message))
         raise
+      end
+
+      ADAPTER_CLASSES = [].freeze
+
+      def follow_jobs(runtime, settings)
+        follow = settings.fetch("follow_children", false)
+        Worker::Lineage.new(runtime, queue: settings.fetch("queue"), follow: follow, queue_record: queue_record)
+                       .tap { |lineage| lineage.install(self.class::ADAPTER_CLASSES) }
+      end
+
+      def queue_record
+        nil
       end
 
       def start_worker!(session)

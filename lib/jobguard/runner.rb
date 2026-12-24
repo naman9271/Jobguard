@@ -4,8 +4,8 @@ require "time"
 
 module JobGuard
   class Runner
-    TIMELINE_LIMIT = 200
-    TIMELINE_FIELDS = %w[ordinal checkpoint fault mechanism error_class exit_status signal worker_id].freeze
+    LINEAGE_LIMIT = 500
+    RUN_ID = /\A\d{14}-[0-9a-f]{10}\z/
 
     def self.generate_run_id
       "#{Time.now.utc.strftime("%Y%m%d%H%M%S")}-#{SecureRandom.hex(5)}"
@@ -32,6 +32,8 @@ module JobGuard
       @inconclusive = false
       @environment_verified = false
       @timeline = []
+      @timeline_notes = []
+      @lineage = []
       @attempts = 0
     end
 
@@ -42,7 +44,7 @@ module JobGuard
       begin
         capture { perform }
       ensure
-        clean_up
+        Infrastructure::Uninterrupted.call { clean_up }
       end
       publish(build_result)
     end
@@ -59,6 +61,7 @@ module JobGuard
       lifecycle.advance(:running)
       capture { @spec.scenario.execute(@session) }
       lifecycle.advance(:evaluating)
+      verify_ownership
       evaluate if @errors.empty? && !@unsupported
     end
 
@@ -84,8 +87,24 @@ module JobGuard
       @session.limit("#{@adapter.name} #{capabilities.version} is not one of the versions JobGuard is tested with (#{tested}).")
     end
 
+    def verify_ownership
+      strangers = Children.strangers(@session.journal.events, @session.deliveries).map { |event| event["job_class"] }.uniq
+      return if strangers.empty?
+
+      @session.evidence.require("the worker ran only jobs of this run", false, "it also ran #{strangers.join(", ")}, which nothing in this run enqueued")
+    end
+
+    def verify_journal
+      @session.journal.events
+      damaged = @session.journal.damaged
+      return if damaged.zero?
+
+      @session.evidence.require("every recorded event could be read", false, "#{damaged} line(s) of the event journal are damaged")
+    end
+
     def evaluate
       @session.journal.verify_size!
+      verify_journal
       observations = @session.observations
       @spec.probes.each do |probe|
         Infrastructure::QueryCache.clear
@@ -93,6 +112,18 @@ module JobGuard
         @session.journal.append("probe_observed", passed: assertion.passed?)
         @assertions << assertion
       end
+      judge_idempotency(observations)
+    end
+
+    def judge_idempotency(observations)
+      check = @spec.idempotency
+      return unless check
+
+      repetition = Repetition.new(@session, after: check.after_points, path: check.effect_path, elsewhere: check.counted_elsewhere?)
+      @idempotency = check.summary(observations, @assertions, repeated: repetition.shown?(check.times))
+      return unless @idempotency["repeated"] || @idempotency["verdict"] == "not_exercised"
+
+      @session.evidence.require("the work was repeated", @idempotency["repeated"], repetition.detail)
     end
 
     def capture
@@ -131,6 +162,7 @@ module JobGuard
     end
 
     def close_run_directory(keep:)
+      @session.unlock
       return unless @session.run_dir && File.directory?(@session.run_dir)
 
       @session.journal&.append("cleanup_completed") unless keep
@@ -144,22 +176,34 @@ module JobGuard
     def record_events(events)
       delivered = @session.deliveries.map(&:id)
       @attempts = events.count { |event| event.type == "attempt_started" && delivered.include?(event["delivery_id"]) }
-      @timeline = timeline(events)
-      return if events.size <= TIMELINE_LIMIT
-
-      @session.limit("The timeline shows the first #{TIMELINE_LIMIT} of #{events.size} events.")
+      record_children
+      timeline = Timeline.new(
+        events: events, deliveries: @session.deliveries, children: @children, started_at: @started_at, damaged: @session.journal&.damaged.to_i
+      )
+      @timeline = timeline.entries
+      @timeline_notes = timeline.notes
     end
 
-    def timeline(events)
-      attempts = {}
-      deliveries = @session.deliveries.to_h { |handle| [handle.id, handle.ordinal] }
-      events.first(TIMELINE_LIMIT).map do |event|
-        attempts[event["attempt_id"]] ||= attempts.size + 1 if event["attempt_id"]
+    def record_children
+      @children = @session.children
+      ordinals = @session.owned_jobs.to_h { |job| [job.id, job.ordinal] }
+      @lineage = @session.owned_jobs.first(LINEAGE_LIMIT).map do |job|
+        child = job.is_a?(Children::Child)
         {
-          "event" => event.type, "at_ms" => ((Time.iso8601(event.at) - @started_at) * 1000).round, "source" => event.source,
-          "delivery" => deliveries[event["delivery_id"]], "attempt" => attempts[event["attempt_id"]]
-        }.merge(event.data.slice(*TIMELINE_FIELDS)).compact
+          "delivery" => job.ordinal, "parent" => child ? ordinals[job.parent_id] : nil, "job" => child ? job.job_class : @spec.target.class_name,
+          "queue" => child ? job.queue : nil, "outcome" => (child ? @session.child_outcomes : @session.outcomes)[job.id]&.to_s,
+          "attempts" => @session.attempt_log.attempts(job.id).size
+        }
       end
+      note_children
+    end
+
+    def note_children
+      @session.limit("The event journal was full, so some jobs that this run enqueued may still be in a queue.") if @session.journal&.full?
+      return if @children.empty? || @spec.scenario.follows_children?
+
+      names = @children.map(&:job_class).uniq
+      @session.limit("The job enqueued #{@children.size} other job(s) (#{names.join(", ")}). They were not run; the workflow scenario tests them together.")
     end
 
     def status
@@ -187,8 +231,32 @@ module JobGuard
         **timing,
         requirements: evidence.requirements, facts: evidence.facts, deliveries: @session.deliveries.size, attempts: @attempts,
         cleanup_complete: @cleanup_complete, assertions: @assertions, violations: evidence.violations,
-        limitations: @spec.scenario.limitations + @session.limitations, errors: @errors, timeline: @timeline
+        limitations: @spec.scenario.limitations + @session.limitations, errors: @errors, timeline: @timeline,
+        **sections
       )
+    end
+
+    def sections
+      definition = Blueprint.of(@spec)
+      environment = self.class.environment(@adapter.queue_store)
+      {
+        definition: definition, timeline_notes: @timeline_notes, lineage: @lineage, idempotency: @idempotency, workflow: @session.workflow_report,
+        dependencies: dependencies,
+        fingerprint: Fingerprint.of(
+          definition: definition, configuration: @config.to_h, adapter: adapter_details, environment: environment, source: @spec.source,
+          app_path: @config.app_path
+        )
+      }
+    end
+
+    def dependencies
+      fixture = @session.dependency
+      return [] unless fixture
+
+      [{
+        "name" => @spec.dependency.fetch(:name), "requests" => fixture.requests.size, "failed" => fixture.failed_requests,
+        "accepted" => fixture.accepted_requests, "effects" => fixture.accepted_effects, "distinct_keys" => fixture.distinct_keys
+      }]
     end
 
     def timing

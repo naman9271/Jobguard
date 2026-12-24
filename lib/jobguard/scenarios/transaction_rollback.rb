@@ -7,6 +7,13 @@ module JobGuard
         :not_enqueued
       end
 
+      def validate!
+        super
+        return if spec.expected_outcome == :not_enqueued && spec.expected_attempts.nil?
+
+        raise DefinitionError, "transaction_rollback expects the job never to be enqueued; it does not take expect_attempts or another expect_outcome"
+      end
+
       def execute(session)
         record_policy(session)
         handle = in_transaction(session) { raise ::ActiveRecord::Rollback }

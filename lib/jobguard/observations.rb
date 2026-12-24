@@ -27,8 +27,12 @@ module JobGuard
       dependency&.accepted_requests
     end
 
-    def accepted_effects
-      dependency&.accepted_effects
+    def accepted_effects(path = nil)
+      dependency&.accepted_effects(path)
+    end
+
+    def distinct_keys
+      dependency&.distinct_keys
     end
 
     def request_count

@@ -26,6 +26,7 @@ module JobGuard
         error = error_for(fault)
         @journal.append("fault_triggered", fault: fault.type, fault_id: fault.id, checkpoint: fault.checkpoint, unknown_error: error.nil?, **identity(attempt))
         return hold(fault, attempt) if fault.hold?
+        return delay(fault, attempt) if fault.type == "delay"
 
         raise error || InjectedFault, "JobGuard injected fault at #{fault.checkpoint}"
       end
@@ -34,6 +35,11 @@ module JobGuard
         fault.error_class ? Object.const_get(fault.error_class) : InjectedFault
       rescue NameError
         nil
+      end
+
+      def delay(fault, attempt)
+        sleep(fault.seconds)
+        @journal.append("delay_finished", fault_id: fault.id, checkpoint: fault.checkpoint, **identity(attempt))
       end
 
       def hold(fault, attempt)

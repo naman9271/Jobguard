@@ -60,4 +60,48 @@ RSpec.describe JobGuard::Settlement do
     journal.append("worker_stopped", gone_pid: Process.pid)
     expect([outcome, outcome(after: 6)]).to eq([nil, :lost])
   end
+
+  it "tells a job that was dropped before it ran from one that vanished" do
+    state.update(current: :finished)
+    expect([outcome, outcome(after: 6)]).to eq([nil, :discarded])
+    state.update(current: :absent)
+    expect([outcome, outcome(after: 6)]).to eq([nil, :missing])
+  end
+
+  it "accepts the word of the backend for a job whose worker was stopped" do
+    attempt("one", "attempt_interrupted")
+    state.update(current: :finished)
+    expect(outcome).to eq(:completed)
+    state.update(current: :pending)
+    expect([outcome, outcome(after: 60)]).to eq([nil, nil])
+  end
+
+  it "takes the word of the backend that a job failed" do
+    attempt("one", "attempt_failed")
+    state.update(current: :failed)
+    expect(outcome).to eq(:failed)
+    journal.append("job_discarded", delivery_id: "d")
+    expect(outcome).to eq(:discarded)
+  end
+
+  it "recognises a job that was discarded before any attempt" do
+    journal.append("job_discarded", delivery_id: "d")
+    expect([outcome, outcome(after: 1.5)]).to eq([nil, :discarded])
+  end
+
+  it "ignores a discard that is older than the last attempt" do
+    journal.append("job_discarded", delivery_id: "d")
+    attempt("one", "attempt_failed")
+    expect([outcome, outcome(after: 1.5)]).to eq([nil, :failed])
+  end
+
+  it "closes only the attempts of the process that is gone, and each attempt once" do
+    attempt("one")
+    journal.append("worker_stopped", gone_pid: Process.pid + 1)
+    expect(session.attempts(handle).first).to be_running
+    journal.append("attempt_failed", attempt_id: "one", delivery_id: "d")
+    journal.append("worker_stopped", gone_pid: Process.pid)
+    journal.append("attempt_finished", attempt_id: "one", delivery_id: "d")
+    expect(session.attempts(handle).first).to be_failed
+  end
 end

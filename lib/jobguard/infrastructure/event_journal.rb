@@ -5,13 +5,15 @@ module JobGuard
   module Infrastructure
     class EventJournal
       MAX_BYTES = 4 * 1024 * 1024
+      RESERVED_BYTES = 16 * 1024 * 1024
+      OWNERSHIP = %w[enqueued child_enqueued child_refused].freeze
 
       TYPES = %w[
         worker_ready enqueued attempt_started checkpoint_reached fault_triggered hold_released hold_expired
         barrier_arrived barrier_released barrier_timeout attempt_failed attempt_finished attempt_interrupted
         retry_observed retry_stopped job_discarded worker_rejected worker_signaled worker_stopped worker_killed
         transaction_opened transaction_committed transaction_rolled_back manual_recovery dependency_request
-        probe_observed cleanup_completed
+        probe_observed cleanup_completed child_enqueued child_refused child_withdrawn retry_routed delay_finished error_handled resource_released
       ].freeze
 
       Event = Data.define(:index, :type, :at, :pid, :source, :data) do
@@ -20,7 +22,7 @@ module JobGuard
         end
       end
 
-      attr_reader :path, :run_id
+      attr_reader :path, :run_id, :damaged
 
       def self.create(path, run_id:)
         File.open(path, File::WRONLY | File::CREAT | File::EXCL, 0o600) { nil }
@@ -31,6 +33,8 @@ module JobGuard
         @path = path
         @run_id = run_id
         @source = source
+        @reading = Mutex.new
+        rewind
       end
 
       def append(type, **data)
@@ -40,7 +44,7 @@ module JobGuard
         line = "#{JSON.generate(record.merge(data.transform_keys(&:to_s)))}\n"
         File.open(path, File::RDWR | File::APPEND) do |file|
           file.flock(File::LOCK_EX)
-          next if file.size >= MAX_BYTES
+          next if file.size >= (OWNERSHIP.include?(type) ? RESERVED_BYTES : MAX_BYTES)
 
           file.syswrite(torn_tail?(file) ? "\n#{line}" : line)
         end
@@ -53,12 +57,41 @@ module JobGuard
         raise JournalLimitError, "the run recorded too many events; move checkpoints out of loops that run thousands of times"
       end
 
+      def full?
+        File.size(path) >= RESERVED_BYTES
+      end
+
       def events(type = nil)
-        parsed = File.foreach(path, encoding: Encoding::UTF_8).with_index.filter_map { |line, index| parse(line, index) }
-        type ? parsed.select { |event| event.type == type } : parsed
+        known = @reading.synchronize do
+          read_new_lines
+          @events.dup
+        end
+        type ? known.select { |event| event.type == type } : known
       end
 
       private
+
+      def rewind
+        @events = []
+        @offset = 0
+        @lines = 0
+        @damaged = 0
+      end
+
+      def read_new_lines
+        File.open(path, "rb") do |file|
+          rewind if file.size < @offset
+          file.seek(@offset)
+          while (line = file.gets)
+            break unless line.end_with?("\n")
+
+            @offset += line.bytesize
+            event = parse(line.force_encoding(Encoding::UTF_8), @lines)
+            event ? @events << event : @damaged += 1
+            @lines += 1
+          end
+        end
+      end
 
       def torn_tail?(file)
         size = file.size

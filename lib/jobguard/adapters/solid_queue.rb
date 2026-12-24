@@ -17,7 +17,7 @@ module JobGuard
           adapter: :solid_queue, version: ::SolidQueue::VERSION, tested_versions: TESTED_VERSIONS,
           features: { native_jobs: false, automatic_recovery_after_kill: false }
         ) do |entry|
-          entry.support(:baseline, :duplicate_replay, :retry_after_failure, :retry_exhaustion, :dependency_failure)
+          entry.support(:baseline, :duplicate_replay, :retry_after_failure, :retry_exhaustion, :dependency_failure, :fault_injection, :workflow)
           entry.support(:concurrent_replay, note: "limits_concurrency on the job can prevent overlap, which reports inconclusive")
           entry.support(:transaction_commit, :transaction_rollback, note: "depends on queue database topology and enqueue_after_transaction_commit")
           entry.support(:worker_interrupt, note: "claimed jobs are released when the worker deregisters")
@@ -49,7 +49,11 @@ module JobGuard
       end
 
       def queue_store
-        "postgresql"
+        ::SolidQueue::Record.connection_db_config.adapter.to_s
+      end
+
+      def queue_record
+        ::SolidQueue::Record
       end
 
       def topology
@@ -96,7 +100,7 @@ module JobGuard
       end
 
       def cleanup!(session)
-        ::SolidQueue::Job.where(queue_name: session.queue_name).or(::SolidQueue::Job.where(active_job_id: session.deliveries.map(&:id))).find_each(&:destroy!)
+        ::SolidQueue::Job.where(queue_name: session.queue_name).or(::SolidQueue::Job.where(active_job_id: session.owned_jobs.map(&:id))).find_each(&:destroy!)
       end
 
       private

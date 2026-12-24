@@ -44,6 +44,10 @@ module JobGuard
         raise DefinitionError, "between needs a Range" if comparator == :between && !expected.is_a?(Range)
       end
 
+      def to_h
+        { "name" => Redactor.scrub(name, limit: 200), "comparator" => comparator.to_s, "expected" => Redactor.value(reported_expectation) }
+      end
+
       def evaluate(observations, timeout:)
         actual, passed = Timeout.timeout(timeout) do
           value = @block.arity.zero? ? @block.call : @block.call(observations)

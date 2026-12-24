@@ -23,6 +23,36 @@ module JobGuard
         end
       end
 
+      module ScheduledPush
+        def enqueue_jobs(...)
+          Worker::Lineage.quietly { super }
+        end
+      end
+
+      class ClientMiddleware
+        def initialize(queue, lineage = nil, observer = nil)
+          @queue = queue
+          @lineage = lineage
+          @observer = observer
+        end
+
+        def call(_job_class, job, _queue, _pool, &)
+          return keep_retries(job, &) if job["wrapped"] || @lineage.nil?
+
+          @lineage.native(job) { keep_retries(job, &) }
+        end
+
+        private
+
+        def keep_retries(job)
+          if job["retry_queue"] && job["retry_queue"] != @queue && job["queue"] == @queue
+            @observer&.call(job["retry_queue"])
+            job["retry_queue"] = @queue
+          end
+          yield
+        end
+      end
+
       def name
         "sidekiq"
       end
@@ -33,7 +63,8 @@ module JobGuard
           adapter: :sidekiq, version: ::Sidekiq::VERSION, edition: "oss", tested_versions: TESTED_VERSIONS,
           features: { native_jobs: true, automatic_recovery_after_kill: false }
         ) do |entry|
-          entry.support(:baseline, :duplicate_replay, :retry_after_failure, :concurrent_replay, :retry_exhaustion, :dependency_failure)
+          entry.support(:baseline, :duplicate_replay, :retry_after_failure, :concurrent_replay, :retry_exhaustion, :dependency_failure,
+                        :fault_injection, :workflow)
           entry.support(:transaction_commit, :transaction_rollback, note: "result depends on enqueue_after_transaction_commit")
           entry.support(:worker_interrupt, note: "unfinished jobs are pushed back to Redis when the shutdown timeout ends")
           entry.support(:hard_kill, note: "basic fetch can lose the job that was running when the process died")
@@ -88,7 +119,10 @@ module JobGuard
         ::Sidekiq.configure_server do |config|
           config.server_middleware { |chain| chain.prepend(ServerMiddleware, runtime) }
           config.on(:startup) do
-            verify_worker!(runtime, settings)
+            lineage = verify_worker!(runtime, settings)
+            ::Sidekiq::Scheduled::Enq.prepend(ScheduledPush)
+            restrict_queues!(config, settings.fetch("queue"))
+            config.client_middleware { |chain| chain.add(ClientMiddleware, settings.fetch("queue"), lineage) }
             config[:poll_interval_average] = settings.fetch("scheduler_interval")
             runtime.ready!(pid: Process.pid)
           end
@@ -96,6 +130,16 @@ module JobGuard
         cli = ::Sidekiq::CLI.instance
         cli.parse(worker_arguments(settings))
         cli.run
+      end
+
+      def enqueue!(target, session, ordinal:)
+        requested = []
+        observer = proc { |queue| requested << queue }
+        ::Sidekiq.default_configuration.client_middleware { |chain| chain.add(ClientMiddleware, session.queue_name, nil, observer) }
+        super
+      ensure
+        ::Sidekiq.default_configuration.client_middleware { |chain| chain.remove(ClientMiddleware) }
+        session.evidence.record("retry_queue", "#{requested.first}, followed on the queue of the run") if requested.any?
       end
 
       def observe(handle, _session)
@@ -118,9 +162,10 @@ module JobGuard
       def cleanup!(session)
         ::Sidekiq::Queue.new(session.queue_name).clear
         stores = [::Sidekiq::ScheduledSet.new, ::Sidekiq::RetrySet.new, ::Sidekiq::DeadSet.new]
-        stores.concat(::Sidekiq::Queue.all) if session.deliveries.any?
+        ids = session.owned_jobs.to_h { |job| [job.id, true] }
+        stores.concat(::Sidekiq::Queue.all) if ids.any?
         stores.each do |store|
-          store.select { |entry| entry.queue == session.queue_name || session.deliveries.any? { |handle| matches?(entry, handle) } }.each(&:delete)
+          store.select { |entry| entry.queue == session.queue_name || job_ids(entry).any? { |id| ids.key?(id) } }.each(&:delete)
         end
       end
 
@@ -144,8 +189,19 @@ module JobGuard
       end
 
       def matches?(entry, handle)
-        payload = Array(entry["args"]).first
-        entry.jid == handle.id || (payload.is_a?(Hash) && payload["job_id"] == handle.id)
+        job_ids(entry).include?(handle.id)
+      end
+
+      def job_ids(entry)
+        payload = Array(entry["args"]).first if entry["wrapped"]
+        [entry.jid, (payload["job_id"] if payload.is_a?(Hash))].compact
+      end
+
+      def restrict_queues!(config, queue)
+        config.capsules.delete_if { |name, _| name != "default" }
+        config.queues = [queue]
+        found = config.capsules.values.flat_map(&:queues).uniq
+        raise PreflightError, "the worker would also read the queues #{(found - [queue]).join(", ")}" unless found == [queue]
       end
     end
   end

@@ -15,6 +15,7 @@ ENV["JOBGUARD_ENABLED"] = "1"
 
 require "tmpdir"
 require "jobguard"
+require "support/result_factory"
 
 module Helpers
   def build_config(**)
@@ -36,6 +37,7 @@ end
 
 RSpec.configure do |config|
   config.include Helpers
+  config.include ResultFactory
   config.disable_monkey_patching!
   config.expect_with(:rspec) { |expectations| expectations.syntax = :expect }
   config.mock_with(:rspec) { |mocks| mocks.verify_partial_doubles = true }

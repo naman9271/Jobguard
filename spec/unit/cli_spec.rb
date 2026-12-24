@@ -240,11 +240,35 @@ RSpec.describe JobGuard::CLI do
       manifest(run_id: "other")
       expect(described_class.new(config).call.map(&:action)).to eq([:skipped])
 
-      current = JobGuard::Runner.generate_run_id
-      FileUtils.mkdir_p(File.join(config.artifacts_path, "runs", current))
-      File.write(File.join(config.artifacts_path, "runs", current, "manifest.json"), JSON.generate("run_id" => current, "runner_pid" => Process.pid))
-      expect(described_class.new(config).call.map(&:detail)).to include("its runner is still active")
-      expect(Dir.children(File.join(config.artifacts_path, "runs"))).to include("precious", run_id, current)
+      expect(Dir.children(File.join(config.artifacts_path, "runs"))).to include("precious", run_id)
+    end
+
+    def leave_run(machine)
+      id = JobGuard::Runner.generate_run_id
+      path = File.join(config.artifacts_path, "runs", id)
+      FileUtils.mkdir_p(path)
+      File.write(File.join(path, "manifest.json"), JSON.generate("run_id" => id, "runner_pid" => 1, "machine" => machine, "adapter" => "file_queue"))
+      path
+    end
+
+    it "trusts the lock of the runner, not a process number that another container may reuse" do
+      path = leave_run(JobGuard::Infrastructure::RunLock.machine)
+      lock = JobGuard::Infrastructure::RunLock.new(path)
+      expect(described_class.new(config).call.map { |outcome| [outcome.action, outcome.detail] }).to eq([[:skipped, described_class::ACTIVE]])
+      expect(File).to exist(path)
+
+      lock.release
+      expect(described_class.new(config).call.map(&:action)).to eq([:cleaned])
+      expect(File).not_to exist(path)
+    end
+
+    it "waits before it removes a recent run of another machine" do
+      path = leave_run("another-kernel")
+      expect(described_class.new(config).call.map(&:action)).to eq([:skipped])
+      old = path.sub(File.basename(path), "20200101000000-0123456789")
+      File.rename(path, old)
+      File.write(File.join(old, "manifest.json"), File.read(File.join(old, "manifest.json")).sub(File.basename(path), File.basename(old)))
+      expect(described_class.new(config).call.map(&:action)).to eq([:cleaned])
     end
   end
 end
