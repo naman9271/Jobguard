@@ -46,7 +46,7 @@ report = ADAPTERS.to_h do |adapter|
   RUNS.times do |index|
     EXPECTED.each do |(file, only), expected|
       execute(adapter, file, only).each do |result|
-        surprises << [index + 1, file, result["name"], result["status"], result["reasons"]] unless result["status"] == expected
+        surprises << [index + 1, file, result["name"], result["status"], result["errors"] + result["violations"]] unless result["status"] == expected
         samples["#{file.delete_suffix("_scenarios")} #{result["scenario"]}"] << measure(result) if result["status"] == expected
       end
     end
