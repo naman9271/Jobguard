@@ -23,8 +23,8 @@ module JobGuard
 
       def track(delivery_id:, job_class:, execution:, backend_id: nil)
         attempt = Attempt.new(id: SecureRandom.hex(6), delivery_id: delivery_id, job_class: job_class, execution: execution)
-        previous = Thread.current[ATTEMPT_KEY]
-        Thread.current[ATTEMPT_KEY] = attempt
+        previous = Thread.current.thread_variable_get(ATTEMPT_KEY)
+        Thread.current.thread_variable_set(ATTEMPT_KEY, attempt)
         ending = nil
         error_class = nil
         journal.append("attempt_started", **describe(attempt), backend_id: backend_id)
@@ -40,12 +40,12 @@ module JobGuard
           raise
         ensure
           journal.append(ending || "attempt_interrupted", **describe(attempt), error_class: error_class)
-          Thread.current[ATTEMPT_KEY] = previous
+          Thread.current.thread_variable_set(ATTEMPT_KEY, previous)
         end
       end
 
       def checkpoint(name)
-        @checkpoints.reach(name, Thread.current[ATTEMPT_KEY])
+        @checkpoints.reach(name, Thread.current.thread_variable_get(ATTEMPT_KEY))
       end
 
       private
