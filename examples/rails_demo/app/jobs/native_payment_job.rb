@@ -1,7 +1,7 @@
 class NativePaymentJob
   include Sidekiq::Job
 
-  sidekiq_options retry: 2
+  sidekiq_options retry: 2, retry_queue: "low"
   sidekiq_retry_in { 1 }
 
   def perform(order_id)

@@ -103,7 +103,7 @@ module JobGuard
       end
 
       def cleanup!(session)
-        ::GoodJob::Job.where(queue_name: session.queue_name).find_each(&:destroy!)
+        ::GoodJob::Job.where(queue_name: session.queue_name).or(::GoodJob::Job.where(active_job_id: session.deliveries.map(&:id))).find_each(&:destroy!)
       end
 
       private

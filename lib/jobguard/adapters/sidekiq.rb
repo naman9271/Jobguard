@@ -98,17 +98,17 @@ module JobGuard
         cli.run
       end
 
-      def observe(handle, session)
-        return Observation.of(:pending) if ::Sidekiq::Queue.new(session.queue_name).any? { |job| matches?(job, handle) }
-        return Observation.of(:scheduled) if find(::Sidekiq::ScheduledSet.new, handle, session)
-        return Observation.of(:retrying, "sidekiq") if find(::Sidekiq::RetrySet.new, handle, session)
-        return Observation.of(:failed, "dead set") if find(::Sidekiq::DeadSet.new, handle, session)
+      def observe(handle, _session)
+        return Observation.of(:pending) if ::Sidekiq::Queue.all.any? { |queue| find(queue, handle) }
+        return Observation.of(:scheduled) if find(::Sidekiq::ScheduledSet.new, handle)
+        return Observation.of(:retrying, "sidekiq") if find(::Sidekiq::RetrySet.new, handle)
+        return Observation.of(:failed, "dead set") if find(::Sidekiq::DeadSet.new, handle)
 
         Observation.of(:absent)
       end
 
-      def recover!(handle, session)
-        entry = find(::Sidekiq::DeadSet.new, handle, session) || find(::Sidekiq::RetrySet.new, handle, session)
+      def recover!(handle, _session)
+        entry = find(::Sidekiq::DeadSet.new, handle) || find(::Sidekiq::RetrySet.new, handle)
         return :manual_reenqueue unless entry
 
         entry.retry
@@ -117,8 +117,10 @@ module JobGuard
 
       def cleanup!(session)
         ::Sidekiq::Queue.new(session.queue_name).clear
-        [::Sidekiq::ScheduledSet.new, ::Sidekiq::RetrySet.new, ::Sidekiq::DeadSet.new].each do |set|
-          set.select { |entry| entry.queue == session.queue_name }.each(&:delete)
+        stores = [::Sidekiq::ScheduledSet.new, ::Sidekiq::RetrySet.new, ::Sidekiq::DeadSet.new]
+        stores.concat(::Sidekiq::Queue.all) if session.deliveries.any?
+        stores.each do |store|
+          store.select { |entry| entry.queue == session.queue_name || session.deliveries.any? { |handle| matches?(entry, handle) } }.each(&:delete)
         end
       end
 
@@ -137,15 +139,13 @@ module JobGuard
         ]
       end
 
-      def find(set, handle, session)
-        set.find { |entry| entry.queue == session.queue_name && matches?(entry, handle) }
+      def find(set, handle)
+        set.find { |entry| matches?(entry, handle) }
       end
 
       def matches?(entry, handle)
-        return entry.jid == handle.id if handle.kind == :sidekiq_job
-
-        payload = entry.args.first
-        payload.is_a?(Hash) && payload["job_id"] == handle.id
+        payload = Array(entry["args"]).first
+        entry.jid == handle.id || (payload.is_a?(Hash) && payload["job_id"] == handle.id)
       end
     end
   end

@@ -96,7 +96,7 @@ module JobGuard
       end
 
       def cleanup!(session)
-        ::SolidQueue::Job.where(queue_name: session.queue_name).find_each(&:destroy!)
+        ::SolidQueue::Job.where(queue_name: session.queue_name).or(::SolidQueue::Job.where(active_job_id: session.deliveries.map(&:id))).find_each(&:destroy!)
       end
 
       private

@@ -111,7 +111,9 @@ module JobGuard
 
       def enqueue(queue)
         args, = arguments
-        jid = job_class.set(queue: queue).perform_async(*args)
+        options = { queue: queue }
+        options[:retry_queue] = queue if job_class.get_sidekiq_options["retry_queue"]
+        jid = job_class.set(**options).perform_async(*args)
         raise EnqueueError, "#{class_name} was not accepted by Sidekiq (client middleware stopped the push)" unless jid
 
         [jid, jid]

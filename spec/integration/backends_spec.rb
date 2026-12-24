@@ -88,6 +88,14 @@ RSpec.describe "real workers" do
     end
   end
 
+  it "finds a leaked job on whatever queue it went to" do
+    outcome = Demo.run(File.join(Demo::SCENARIOS, "rerouted.rb"), adapter: "sidekiq")
+
+    expect(outcome.statuses.values).to eq(["failed"]), outcome.report["results"].inspect
+    expect(outcome.result("rolled back but rerouted")["violations"].join).to include("still reached the queue")
+    expect(Demo.redis { |client| client.call("LLEN", "queue:rerouted") }).to eq(0)
+  end
+
   it "does not blame the job when the runner is slow to notice its own commit" do
     outcome = Demo.run(File.join(Demo::SCENARIOS, "slow_commit.rb"), adapter: "sidekiq")
 
