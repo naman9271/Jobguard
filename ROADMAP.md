@@ -6,7 +6,6 @@ No dates, because this depends on who uses it.
 
 - Human review of the code
 - Trademark check for the name
-- A first green CI run on GitHub
 - Someone who did not write the quickstart follows it
 
 ## Before 1.0

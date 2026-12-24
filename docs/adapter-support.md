@@ -10,7 +10,7 @@ These exact combinations ran the full integration suite: every scenario with saf
 | Oldest | 3.3.14 | 8.0.5.2 | 7.3.10 | 1.1.5 | 4.0.3 |
 | Newest Ruby | 4.0.10 | 8.1.4.1 | 8.1.8 | 1.7.2 | 4.24.3 |
 
-All with Redis 7, PostgreSQL 17 and Linux x86-64, on 24 December 2026 in local containers. The CI workflow repeats the same tuples but has not run on GitHub yet.
+All with Redis 7, PostgreSQL 17 and Linux x86-64, on 24 December 2026 in local containers and in [CI on GitHub](https://github.com/naman9271/Jobguard/actions/runs/51514871214).
 
 | Requirement | Minimum | What happens below it |
 |---|---|---|

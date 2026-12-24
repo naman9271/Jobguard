@@ -2,11 +2,11 @@
 
 This maps the [project specification](https://github.com/naman9271/Jobguard/blob/main/JobGuard_Project_Specification.md) to what exists, how it was checked, and what is still open. It describes the state on 24 December 2026.
 
-**In short:** every code requirement except FR-24 is implemented and tested locally against real workers. Nothing has been published, CI has not run on GitHub, no person outside the project has tried it, and the code has not had a human review. It is not ready for a 1.0 decision, and those four points should be closed before a public 0.1.
+**In short:** every code requirement except FR-24 is implemented and tested against real workers, locally and in CI. No version has been released, no person outside the project has tried it, and the code has not had a human review. It is not ready for a 1.0 decision, and those three points should be closed before a public 0.1.
 
 ## What was run
 
-All runs were local, in containers, on one Linux machine.
+The table shows local runs, in containers, on one Linux machine. [CI on GitHub](https://github.com/naman9271/Jobguard/actions/runs/51514871214) repeated the unit, integration and gem tests on all three tuples, plus five benchmark rounds per backend on each, and passed. One safety test is skipped there because it needs services on a second host name.
 
 | Check | Result |
 |---|---|
@@ -60,7 +60,7 @@ These were found by the project's own suites, by CI or by reading the code again
 | FR-19 GoodJob | Done, experimental | The demand it depends on is not confirmed, see [ADR-010](decisions/010-good-job.md) |
 | FR-20 Minitest and JUnit | Done | demo `test/reliability`, `reporters_spec.rb` |
 | FR-21 Comparison | Done | integration suite |
-| FR-22 CI workflow | Written, not run on GitHub | [CI guide](ci.md) |
+| FR-22 CI workflow | Done | [Green run](https://github.com/naman9271/Jobguard/actions/runs/51514871214), [CI guide](ci.md) |
 | FR-23 HTTP failures | Done | `dependency_failure` scenarios |
 | FR-24 More adapters | Not done | Needs demand first. An [adapter guide](adapter-authoring.md) exists. |
 | FR-25 HTML report | Done | `reporters_spec.rb`, looked at in Chrome |
@@ -75,7 +75,7 @@ All twenty have an automated test. Those that depend on queue behaviour run agai
 |---|---|
 | D01 Repository and gemspec | Gem builds. Files are in the public GitHub repository. No tag or release yet. |
 | D02–D08 Core, adapters, scenarios, reports, demo | Done |
-| D09 CI and matrix | Workflows written, three tuples passed locally. **No public run yet.** |
+| D09 CI and matrix | Done, [three tuples passed](https://github.com/naman9271/Jobguard/actions/runs/51514871214). The release workflow has not been used. |
 | D10 Documentation | Written. **No independent onboarding trial.** |
 | D11 Alpha release | **Not published** |
 | D12–D16 Advanced scenarios, Minitest, comparison, GoodJob | Done |
@@ -89,13 +89,13 @@ All twenty have an automated test. Those that depend on queue behaviour run agai
 | Target | Status |
 |---|---|
 | Good and broken fixtures give the expected result | Met locally on all three backends |
-| 30 runs in a row without unexplained results | Met for the core scenarios on one laptop. **Not measured on CI.** |
+| 30 runs in a row without unexplained results | Met for the core scenarios on one laptop. CI has only done 5 in a row. |
 | No contamination between runs | None seen in the isolation tests |
 | Nothing left running after normal runs, errors and killed runners | Met in the teardown tests |
 | Duplicate replay under 10 seconds | Median 3.5 s on Sidekiq, 2.0 s on Solid Queue, 2.6 s on GoodJob. The longest took 7.4 s. |
 | A new developer gets a first result in 15 minutes | **Not measured** |
 | Five interviews, two trial users, three pilots | **Not done** |
-| CI passes on the support matrix | **Not confirmed on GitHub** |
+| CI passes on the support matrix | Yes, [first green run](https://github.com/naman9271/Jobguard/actions/runs/51514871214). The run before it failed and led to a fix. |
 
 ## Release checklist (specification 15.4)
 
@@ -106,7 +106,7 @@ All twenty have an automated test. Those that depend on queue behaviour run agai
 | Safety and teardown tests pass | Yes, locally. No outside security review. |
 | Report schema and exit codes are stable and tested | Yes, with a stored report for every status |
 | Clean install of the built gem | Yes, locally |
-| Compatibility table matches CI | **Open**, it matches local runs |
+| Compatibility table matches CI | Yes |
 | Repeatability target | Yes, locally |
 | Quickstart tested by someone else | **Open** |
 | Maintainer can reproduce the release | **Open** |
