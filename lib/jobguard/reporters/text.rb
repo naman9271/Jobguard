@@ -33,12 +33,29 @@ module JobGuard
       def body(result)
         lines = ["Deliveries: #{result.deliveries}, attempts observed: #{result.attempts}, job outcome: #{result.job_outcome || "none"}"]
         lines.concat(result.facts.map { |key, value| "#{key.tr("_", " ").capitalize}: #{fact(value)}" })
+        lines.concat(idempotency(result.idempotency), workflow(result.workflow))
         lines.concat(result.assertions.map { |assertion| "#{assertion.passed? ? "ok  " : "FAIL"} #{Redactor.scrub(result.describe(assertion))}" })
         lines.concat(result.violations.map { |violation| "FAIL #{Redactor.scrub(violation)}" })
         lines.concat(missing(result))
         lines.concat(errors(result))
-        lines.concat(result.limitations.map { |limitation| "note: #{limitation}" })
+        lines.concat((result.limitations + result.timeline_notes).map { |note| "note: #{Redactor.scrub(note)}" })
         lines << "Cleanup: #{result.cleanup_complete ? "complete" : "FAILED"}"
+      end
+
+      def idempotency(section)
+        return [] unless section
+
+        counts = %w[attempts requests accepted duplicates distinct_keys].filter_map { |key| "#{key.tr("_", " ")} #{section[key]}" if section[key] }
+        ["Idempotency of #{section["kind"]}: #{section["verdict"].tr("_", " ")} (#{counts.join(", ")})"]
+      end
+
+      def workflow(section)
+        return [] unless section
+
+        section["steps"].map do |step|
+          outcomes = step["outcomes"].map { |outcome, count| "#{count} #{outcome}" }.join(", ")
+          "Step #{Redactor.scrub(step["job"])}: #{step["observed"]} of #{step["expected"]}#{" (#{outcomes})" unless outcomes.empty?}"
+        end
       end
 
       def errors(result)

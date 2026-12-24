@@ -65,6 +65,27 @@ RSpec.describe JobGuard::Reporters do
     expect(described_class.render("html", gaps)).to include("pickup").and(satisfy { |html| !html.include?("abcdef") })
   end
 
+  it "draws attempts, workflows, idempotency and connections without letting text become markup" do
+    evil = "<img src=x onerror=alert(1)>"
+    events = [
+      { "seq" => 0, "event" => "attempt_started", "at_ms" => 0, "source" => "worker", "process" => 1, "delivery" => 1, "attempt" => 1 },
+      { "seq" => 1, "event" => "fault_triggered", "at_ms" => 5, "source" => "worker", "attempt" => 1, "checkpoint" => evil, "cause" => 0,
+        "link" => "observed" },
+      { "seq" => 2, "event" => "attempt_failed", "at_ms" => 9, "source" => "worker", "attempt" => 1 },
+      { "seq" => 3, "event" => "attempt_started", "at_ms" => 30, "source" => "worker", "attempt" => 2 }
+    ]
+    html = described_class.render("html", [
+                                    build_result(:failed, timeline: events, timeline_notes: [evil], lineage: [lineage_entry(1, evil, queue: evil)],
+                                                          workflow: workflow_section({ evil => [1, 2] }, unexpected: { evil => 1 }),
+                                                          idempotency: { "kind" => evil, "verdict" => "duplicated", "accepted" => 2 })
+                                  ])
+
+    expect(html).to include('class="bar failed"', 'class="bar open"', 'class="mark"', "Idempotency (&lt;img", "not part of the workflow",
+                            "Connections between jobs")
+    expect(html).not_to match(/<img|<script|src="|href=|https?:/)
+    expect(html.scan(/(?:x|cx|width)="(-?[\d.]+)"/).flatten.map(&:to_f)).to all(be >= 0)
+  end
+
   it "refuses unknown formats and statuses" do
     expect { described_class.render("pdf", []) }.to raise_error(JobGuard::ConfigurationError)
     expect { result(:great) }.to raise_error(ArgumentError)

@@ -24,6 +24,16 @@ table { border-collapse: collapse; width: 100%; }
 caption { text-align: left; font-weight: 600; padding: 1.25rem 0 .25rem; }
 th, td { border-bottom: 1px solid var(--line); padding: .375rem .75rem .375rem 0; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
 td.number { font-variant-numeric: tabular-nums; }
+svg text { fill: var(--fg); font: 12px system-ui, sans-serif; }
+.bar { fill: var(--line); stroke: var(--muted); }
+.bar.finished { stroke: var(--pass); }
+.bar.failed { stroke: var(--fail); }
+.bar.interrupted, .bar.open { stroke: var(--warn); stroke-dasharray: 4 3; }
+.mark { fill: var(--fail); }
+.regression { color: var(--fail); font-weight: 700; }
+.unverified, .warning { color: var(--warn); font-weight: 700; }
+.improvement { color: var(--pass); font-weight: 700; }
+summary { cursor: pointer; padding: .75rem 0 .25rem; }
 </style>
 </head>
 <body>
@@ -31,8 +41,58 @@ td.number { font-variant-numeric: tabular-nums; }
 <h1>JobGuard report</h1>
 <p class="muted">Version <%= h(@document["jobguard_version"]) %>, generated <%= h(@document["generated_at"]) %></p>
 <p><%= h(Text.summary(@results)) %></p>
+<p class="muted">A result covers the listed scenario on the listed backend version. It says nothing about jobs that were not tested.</p>
+<div class="scroll"><table><caption>Scenarios</caption>
+<thead><tr><th scope="col">Scenario</th><th scope="col">Backend</th><th scope="col">Result</th><th scope="col">Attempts</th><th scope="col">Time</th></tr></thead>
+<tbody>
 <%- @results.each do |result| -%>
-<%- data = result.to_h -%>
+<tr><th scope="row"><%= h(Redactor.scrub(result.name)) %></th><td><%= h(display(result.adapter["name"])) %></td><td class="status <%= h(result.status) %>"><%= h(label(result)) %></td><td class="number"><%= h(result.attempts) %></td><td class="number"><%= h(result.duration_ms) %> ms</td></tr>
+<%- end -%>
+</tbody></table></div>
+<%- if @matrix -%>
+<section aria-labelledby="matrix">
+<h2 id="matrix">Backends side by side</h2>
+<div class="scroll"><table><caption>Observed behaviour</caption>
+<thead><tr><th scope="col">Behaviour</th><%- @matrix.results.each_key do |adapter| -%><th scope="col"><%= h(adapter) %></th><%- end -%></tr></thead>
+<tbody>
+<%- @matrix.behaviours.each do |row| -%>
+<tr><th scope="row"><%= h(row["name"]) %></th><%- row["values"].each_value do |value| -%><td><%= h(Redactor.scrub(value)) %></td><%- end -%></tr>
+<%- end -%>
+</tbody></table></div>
+<%- @matrix.comparison.runs.select(&:error).each do |run| -%>
+<p class="failed"><%= h(run.adapter) %>: <%= h(run.error) %></p>
+<%- end -%>
+<p class="muted">Matching results do not mean the backends give the same guarantees.</p>
+</section>
+<%- end -%>
+<%- if @drift -%>
+<section aria-labelledby="drift">
+<h2 id="drift">Changes since the baseline</h2>
+<p><%= h(@drift.verdict) %></p>
+<%- if @drift.changes.any? -%>
+<div class="scroll"><table>
+<thead><tr><th scope="col">Level</th><th scope="col">Scenario</th><th scope="col">Backend</th><th scope="col">Change</th></tr></thead>
+<tbody>
+<%- @drift.changes.map(&:to_h).each do |change| -%>
+<tr><td class="<%= h(change["level"]) %>"><%= h(change["level"]) %></td><th scope="row"><%= h(Redactor.scrub(change["scenario"])) %></th><td><%= h(change["adapter"]) %></td><td><%= h(change["kind"].tr("_", " ")) %>: <%= h(change["detail"]) %></td></tr>
+<%- end -%>
+</tbody></table></div>
+<%- end -%>
+</section>
+<%- end -%>
+<%- if @graph.edges.any? -%>
+<section aria-labelledby="graph">
+<h2 id="graph">Connections between jobs</h2>
+<div class="scroll"><table>
+<thead><tr><th scope="col">From</th><th scope="col">Relation</th><th scope="col">To</th><th scope="col">Known because</th></tr></thead>
+<tbody>
+<%- @graph.edges.each do |edge| -%>
+<tr><th scope="row"><%= h(Redactor.scrub(edge.from)) %></th><td><%= h(edge.type.tr("_", " ")) %></td><td><%= h(Redactor.scrub(edge.to)) %></td><td><%= h(edge.basis) %></td></tr>
+<%- end -%>
+</tbody></table></div>
+</section>
+<%- end -%>
+<%- @results.zip(@document["results"]).each do |result, data| -%>
 <section aria-labelledby="run-<%= h(result.run_id) %>">
 <h2 id="run-<%= h(result.run_id) %>"><%= h(data["name"]) %></h2>
 <p><span class="status <%= h(result.status) %>"><%= h(label(result)) %></span>
@@ -44,6 +104,26 @@ td.number { font-variant-numeric: tabular-nums; }
 <tbody>
 <%- data["assertions"].each do |item| -%>
 <tr><th scope="row"><%= h(item["name"]) %></th><td><%= h(item["comparator"].tr("_", " ")) %> <%= h(display(item["expected"])) %></td><td><%= h(display(item["actual"])) %></td><td class="<%= item["passed"] ? "passed" : "failed" %>"><%= item["passed"] ? "held" : "violated" %></td></tr>
+<%- end -%>
+</tbody></table></div>
+<%- end -%>
+<%- if (idempotency = data["idempotency"]) -%>
+<div class="scroll"><table><caption>Idempotency (<%= h(idempotency["kind"]) %>)</caption>
+<tbody>
+<%- idempotency.except("kind").compact.each do |key, value| -%>
+<tr><th scope="row"><%= h(key.tr("_", " ")) %></th><td><%= h(display(value).tr("_", " ")) %></td></tr>
+<%- end -%>
+</tbody></table></div>
+<%- end -%>
+<%- if (workflow = data["workflow"]) -%>
+<div class="scroll"><table><caption>Workflow, <%= workflow["settled"] ? "all jobs finished" : "some jobs did not finish" %></caption>
+<thead><tr><th scope="col">Step</th><th scope="col">Expected</th><th scope="col">Observed</th><th scope="col">Outcomes</th></tr></thead>
+<tbody>
+<%- workflow["steps"].each do |step| -%>
+<tr><th scope="row"><%= h(step["job"]) %></th><td class="number"><%= h(step["expected"]) %><%= " (optional)" if step["optional"] %></td><td class="number"><%= h(step["observed"]) %></td><td><%= h(display(step["outcomes"])) %></td></tr>
+<%- end -%>
+<%- workflow["unexpected"].each do |job, count| -%>
+<tr><th scope="row"><%= h(job) %></th><td>not part of the workflow</td><td class="number failed"><%= h(count) %></td><td></td></tr>
 <%- end -%>
 </tbody></table></div>
 <%- end -%>
@@ -66,14 +146,30 @@ td.number { font-variant-numeric: tabular-nums; }
 <ul><%- data["limitations"].each do |item| -%><li><%= h(item) %></li><%- end -%></ul>
 <%- end -%>
 <%- if data["timeline"].any? -%>
-<details><summary>Timeline (<%= data["timeline"].size %> events)</summary>
+<%- if (chart = lanes(data["timeline"])) -%>
+<h3>Attempts over time</h3>
+<div class="scroll"><svg width="<%= chart.width %>" height="<%= chart.height %>" role="img" aria-label="Attempts over time. The timeline below has the same events as text.">
+<%- chart.bars.each do |bar| -%>
+<text x="0" y="<%= bar["top"] + 16 %>"><%= h(bar["label"]) %></text>
+<rect class="bar <%= h(bar["state"]) %>" x="<%= bar["left"] %>" y="<%= bar["top"] + 5 %>" width="<%= bar["width"].round(1) %>" height="14"><title><%= h(bar["label"]) %>: <%= h(bar["state"]) %></title></rect>
+<%- bar["marks"].each do |mark| -%>
+<circle class="mark" cx="<%= mark["x"] %>" cy="<%= bar["top"] + 12 %>" r="4"><title><%= h(mark["event"]) %></title></circle>
+<%- end -%>
+<%- end -%>
+</svg></div>
+<%- end -%>
+<details<%= " open" unless result.success? %>><summary>Timeline (<%= data["timeline"].size %> events)</summary>
 <div class="scroll"><table>
-<thead><tr><th scope="col">At (ms)</th><th scope="col">Event</th><th scope="col">Source</th><th scope="col">Delivery</th><th scope="col">Attempt</th></tr></thead>
+<thead><tr><th scope="col">#</th><th scope="col">At (ms)</th><th scope="col">Event</th><th scope="col">Process</th><th scope="col">Delivery</th><th scope="col">Attempt</th><th scope="col">Details</th><th scope="col">Cause</th></tr></thead>
 <tbody>
 <%- data["timeline"].each do |event| -%>
-<tr><td class="number"><%= h(event["at_ms"]) %></td><td><%= h(event["event"]) %></td><td><%= h(event["source"]) %></td><td><%= h(display(event["delivery"])) %></td><td><%= h(display(event["attempt"])) %></td></tr>
+<tr><td class="number"><%= h(event["seq"]) %></td><td class="number"><%= h(event["at_ms"]) %></td><td><%= h(event["event"].tr("_", " ")) %></td><td><%= h(display(event["process"])) %></td><td><%= h(display(event["delivery"])) %></td><td><%= h(display(event["attempt"])) %></td><td><%= h(details(event)) %></td><td><%= h(cause(event)) %></td></tr>
 <%- end -%>
-</tbody></table></div></details>
+</tbody></table></div>
+<%- data["timeline_notes"].each do |note| -%>
+<p class="muted"><%= h(note) %></p>
+<%- end -%>
+</details>
 <%- end -%>
 </section>
 <%- end -%>
