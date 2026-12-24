@@ -13,6 +13,10 @@ module JobGuard
           accepted
         end
 
+        def failed?
+          action != :ok
+        end
+
         def to_h
           {
             "index" => index, "method" => verb, "path" => path, "action" => action.to_s, "status" => status,
@@ -29,6 +33,10 @@ module JobGuard
         return list.freeze if valid
 
         raise DefinitionError, "a dependency plan is a list of HTTP status codes or #{ACTIONS.map(&:inspect).join(", ")}"
+      end
+
+      def self.failures_in(plan)
+        plan.count { |step| step != :ok && !(step.is_a?(Integer) && step < 400) }
       end
 
       def initialize(plan:, timeout_hold: 2, &observer)
@@ -66,11 +74,20 @@ module JobGuard
       end
 
       def failed_requests
-        requests.count { |request| request.action != :ok && !(request.status && request.status < 400) }
+        requests.count(&:failed?)
       end
 
       def planned_failures
-        @plan.count { |step| step != :ok && !(step.is_a?(Integer) && step < 400) }
+        self.class.failures_in(@plan)
+      end
+
+      def retried_after_failure?(anywhere: false)
+        served = requests
+        index = served.rindex(&:failed?)
+        return false unless index
+
+        failure = served[index]
+        served.drop(index + 1).any? { |request| anywhere || (request.verb == failure.verb && request.path == failure.path) }
       end
 
       def stop

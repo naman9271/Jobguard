@@ -66,6 +66,8 @@ RSpec.describe JobGuard::ScenarioBuilder do
     expect(refusal { builder.dependency(env: "URL", plan: [:ok]) }).to include("does not use a dependency")
     expect(refusal { builder(:dependency_failure).dependency(env: "RAILS_ENV", plan: [:ok]) }).to include("not a usable variable name")
     expect(refusal { builder(:dependency_failure).job(BuilderJob).expect("x", equals: 1) { 1 }.build }).to include("needs .dependency")
+    calm = builder(:dependency_failure).dependency(env: "URL", plan: [:ok, 200]).job(BuilderJob).expect("x", equals: 1) { 1 }
+    expect(refusal { calm.build }).to include("at least one failure")
     expect(refusal { builder.expect_outcome(:fine) }).to include("expected outcome")
     expect(refusal { builder.expect_attempts(0) }).to include("positive Integer")
     expect(refusal { builder.timeout(0) }).to include("timeout must be")

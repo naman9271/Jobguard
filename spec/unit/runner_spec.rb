@@ -200,6 +200,14 @@ RSpec.describe JobGuard::Runner do
     expect(result.to_h.to_s).not_to include("key-1", "token=secret")
   end
 
+  it "does not accept a swallowed failure as a retry" do
+    result = scenario(:dependency_failure, ImpatientHttpJob, "key-1").dependency(env: "DEPENDENCY_URL", plan: [:ok, 503])
+                                                                     .expect("effects", equals: 1, &:accepted_effects).run
+
+    expect(result).to be_inconclusive
+    expect(result.reasons.join).to include("the last failed request was not repeated")
+  end
+
   it "fails when the job itself fails, without leaking its message" do
     result = run(scenario(:baseline, BrokenJob, "raise"), 0)
 

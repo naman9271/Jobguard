@@ -245,6 +245,19 @@ RSpec.describe JobGuard::Infrastructure::HttpFixture do
     fixture.stop
   end
 
+  it "does not take a request to another path for a retry" do
+    fixture = described_class.new(plan: [503, :ok]).start
+    post(fixture)
+    Net::HTTP.start("127.0.0.1", fixture.port) { |http| http.post("/receipt", "{}") }
+
+    expect(fixture.retried_after_failure?).to be(false)
+    expect(fixture.retried_after_failure?(anywhere: true)).to be(true)
+    post(fixture)
+    expect(fixture.retried_after_failure?).to be(true)
+  ensure
+    fixture.stop
+  end
+
   it "counts requests without a key as separate effects" do
     fixture = described_class.new(plan: [:ok]).start
     2.times { post(fixture) }

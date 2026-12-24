@@ -116,6 +116,14 @@ class HttpJob < FileQueueJob
   end
 end
 
+class ImpatientHttpJob < FileQueueJob
+  def perform(key)
+    require "net/http"
+    uri = URI(ENV.fetch("DEPENDENCY_URL"))
+    2.times { Net::HTTP.start(uri.host, uri.port, max_retries: 0) { |http| http.post("/pay", "{}", "Idempotency-Key" => key) } }
+  end
+end
+
 class ChattyJob < FileQueueJob
   retry_on JobGuard::InjectedFault, wait: 0.05.seconds, attempts: 3
 
