@@ -43,7 +43,9 @@ module JobGuard
     def retry_after?(log, handle, last)
       return false unless last
 
-      log.for_delivery("retry_observed", handle.id).any? { |event| event.index > last.started_index }
+      log.for_delivery("retry_observed", handle.id).any? do |event|
+        event["failed_attempt_id"] ? event["failed_attempt_id"] == last.id : event.index > last.started_index
+      end
     end
 
     def retry_seen(handle, observation)

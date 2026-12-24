@@ -130,11 +130,11 @@ module JobGuard
     end
 
     def note_backend_retry(handle, mechanism)
-      count = attempts(handle).size
-      return if @backend_retries[handle.id] == count
+      failed = attempts(handle).select(&:failed?).last
+      return if failed.nil? || @backend_retries[handle.id] == failed.id
 
-      @backend_retries[handle.id] = count
-      journal.append("retry_observed", delivery_id: handle.id, mechanism: mechanism)
+      @backend_retries[handle.id] = failed.id
+      journal.append("retry_observed", delivery_id: handle.id, mechanism: mechanism, failed_attempt_id: failed.id)
     end
 
     def pause(seconds)
