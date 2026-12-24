@@ -276,6 +276,7 @@ RSpec.describe "faults, workflows and idempotency" do
     document = JSON.parse(JobGuard::Reporters::Json.render([result]))
 
     expect(document["results"].first["job"]["class"]).to eq("Token::RefreshJob")
+    expect(JobGuard::Passport.create(JobGuard::ReportFile.new(document).results).envelope).to be_intact
     expect(JobGuard::Redactor.scrub("token: abc, secret:Abc")).to eq("token: [REDACTED], secret:[REDACTED]")
   end
 
