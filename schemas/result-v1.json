@@ -1,0 +1,140 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jobguard.invalid/schemas/result-v1.json",
+  "title": "JobGuard scenario result",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "jobguard_version", "run_id", "name", "scenario", "catalogue_id", "job", "mode", "adapter", "environment",
+    "configuration", "status", "job_outcome", "expected_job_outcome", "optional", "seed", "started_at", "finished_at",
+    "duration_ms", "evidence", "assertions", "violations", "limitations", "errors", "timeline"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "jobguard_version": { "type": "string" },
+    "run_id": { "type": "string", "pattern": "^[0-9]{14}-[0-9a-f]{10}$" },
+    "name": { "type": "string", "minLength": 1 },
+    "scenario": {
+      "enum": [
+        "baseline", "duplicate_replay", "retry_after_failure", "concurrent_replay", "transaction_commit",
+        "transaction_rollback", "worker_interrupt", "hard_kill", "retry_exhaustion", "dependency_failure"
+      ]
+    },
+    "catalogue_id": { "type": "string", "pattern": "^S[0-9]{2}$" },
+    "job": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["class", "argument_count"],
+      "properties": {
+        "class": { "type": "string" },
+        "argument_count": { "type": ["integer", "null"], "minimum": 0 }
+      }
+    },
+    "mode": { "enum": ["real_worker", "recovery_experiment", "direct_replay"] },
+    "adapter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version", "edition"],
+      "properties": {
+        "name": { "type": "string" },
+        "version": { "type": ["string", "null"] },
+        "edition": { "type": ["string", "null"] }
+      }
+    },
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ruby", "platform", "rails", "queue_store"],
+      "properties": {
+        "ruby": { "type": "string" },
+        "platform": { "type": "string" },
+        "rails": { "type": ["string", "null"] },
+        "queue_store": { "type": "string" }
+      }
+    },
+    "configuration": { "type": "object" },
+    "status": { "enum": ["passed", "failed", "inconclusive", "unsupported", "infrastructure_error"] },
+    "job_outcome": {
+      "enum": ["completed", "failed", "discarded", "lost", "missing", "unresolved", "not_enqueued", "mixed", null]
+    },
+    "expected_job_outcome": { "enum": ["completed", "failed", "discarded", "lost", "not_enqueued", "any"] },
+    "optional": { "type": "boolean" },
+    "seed": { "type": "integer" },
+    "started_at": { "type": "string", "format": "date-time" },
+    "finished_at": { "type": "string", "format": "date-time" },
+    "duration_ms": { "type": "integer", "minimum": 0 },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deliveries", "attempts_observed", "cleanup_complete", "required", "facts"],
+      "properties": {
+        "deliveries": { "type": "integer", "minimum": 0 },
+        "attempts_observed": { "type": "integer", "minimum": 0 },
+        "cleanup_complete": { "type": "boolean" },
+        "required": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "satisfied", "detail"],
+            "properties": {
+              "name": { "type": "string" },
+              "satisfied": { "type": "boolean" },
+              "detail": { "type": ["string", "null"] }
+            }
+          }
+        },
+        "facts": { "type": "object" }
+      }
+    },
+    "assertions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "comparator", "expected", "actual", "passed"],
+        "properties": {
+          "name": { "type": "string" },
+          "comparator": { "enum": ["equals", "at_least", "at_most", "between", "satisfies"] },
+          "expected": { "type": ["string", "number", "boolean", "null"] },
+          "actual": { "type": ["string", "number", "boolean", "null"] },
+          "passed": { "type": "boolean" }
+        }
+      }
+    },
+    "violations": { "type": "array", "items": { "type": "string" } },
+    "limitations": { "type": "array", "items": { "type": "string" } },
+    "errors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["category", "class", "message"],
+        "properties": {
+          "category": {
+            "enum": [
+              "infrastructure", "configuration", "definition", "preflight", "probe", "cleanup", "report", "unsupported", "inconclusive"
+            ]
+          },
+          "class": { "type": "string" },
+          "message": { "type": "string" }
+        }
+      }
+    },
+    "timeline": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "required": ["event", "at_ms", "source"],
+        "properties": {
+          "event": { "type": "string" },
+          "at_ms": { "type": "integer" },
+          "source": { "enum": ["runner", "worker"] },
+          "delivery": { "type": "integer", "minimum": 1 },
+          "attempt": { "type": "integer", "minimum": 1 }
+        }
+      }
+    }
+  }
+}

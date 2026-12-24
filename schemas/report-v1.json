@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jobguard.invalid/schemas/report-v1.json",
+  "title": "JobGuard run report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "jobguard_version", "generated_at", "exit_code", "summary", "results"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "jobguard_version": { "type": "string" },
+    "generated_at": { "type": "string", "format": "date-time" },
+    "exit_code": { "enum": [0, 1, 2, 3] },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["passed", "failed", "inconclusive", "unsupported", "infrastructure_error"],
+      "properties": {
+        "passed": { "type": "integer", "minimum": 0 },
+        "failed": { "type": "integer", "minimum": 0 },
+        "inconclusive": { "type": "integer", "minimum": 0 },
+        "unsupported": { "type": "integer", "minimum": 0 },
+        "infrastructure_error": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "results": { "type": "array", "items": { "$ref": "result-v1.json" } }
+  }
+}
