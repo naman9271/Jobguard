@@ -14,6 +14,8 @@ module JobGuard
       "invariants held" => ->(result) { result.fetch("assertions", []).map { |item| item["passed"] } }
     }.freeze
 
+    TEARDOWN_SECONDS = 60
+
     Run = Data.define(:adapter, :exit_code, :results, :error)
 
     def initialize(adapters:, arguments:, command:, chdir:, timeout:)
@@ -61,25 +63,30 @@ module JobGuard
         document = File.file?(output) ? JSON.parse(File.read(output)) : nil
         next Run.new(adapter: adapter, exit_code: 2, results: [], error: "the run produced no report; run it alone to see why") unless status && document
 
-        Run.new(adapter: adapter, exit_code: status.exitstatus || 2, results: document.fetch("results"), error: nil)
+        code = Status::EXIT_PRECEDENCE.include?(status.exitstatus) ? status.exitstatus : 2
+        Run.new(adapter: adapter, exit_code: code, results: document.fetch("results"), error: nil)
       end
     end
 
     def wait(pid)
-      status = nil
-      finished = Deadline.after(@timeout, label: "comparison run").wait_until(interval: 0.1) do
-        reaped, status = Process.wait2(pid, Process::WNOHANG)
-        reaped
-      end
-      return status if finished
-
-      Process.kill(:INT, pid)
-      Deadline.after(60, label: "comparison teardown").wait_until(interval: 0.1) { Process.wait2(pid, Process::WNOHANG) }
-      nil
-    rescue Interrupt
-      Process.kill(:INT, pid)
-      Process.wait(pid)
+      status = reap(pid, @timeout)
+      stop(pid) unless status
+      status
+    rescue SignalException
+      stop(pid)
       raise
+    end
+
+    def reap(pid, seconds)
+      Deadline.after(seconds, label: "comparison run").wait_until(interval: 0.1) { Process.wait2(pid, Process::WNOHANG)&.last }
+    end
+
+    def stop(pid)
+      Process.kill(:INT, pid)
+      return if reap(pid, TEARDOWN_SECONDS)
+
+      Process.kill(:KILL, pid)
+      Process.wait(pid)
     end
 
     def names
