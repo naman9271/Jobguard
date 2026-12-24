@@ -29,7 +29,8 @@ module JobGuard
           visible ||= session.observe_from_another_connection(handle).state != :absent
           false
         end
-        session.evidence.record("queued_before_transaction_end", visible || started?(session, handle))
+        @started_early = started?(session, handle)
+        session.evidence.record("queued_before_transaction_end", visible || @started_early)
       end
 
       def started?(session, handle)

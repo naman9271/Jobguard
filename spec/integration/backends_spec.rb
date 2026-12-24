@@ -88,6 +88,12 @@ RSpec.describe "real workers" do
     end
   end
 
+  it "does not blame the job when the runner is slow to notice its own commit" do
+    outcome = Demo.run(File.join(Demo::SCENARIOS, "slow_commit.rb"), adapter: "sidekiq")
+
+    expect(outcome.statuses.values).to eq(["passed"]), outcome.report["results"].inspect
+  end
+
   it "sees that Solid Queue follows the transaction when it shares the database" do
     shared = { "DEMO_SHARED_QUEUE" => "1" }
     premature = Demo.run("premature_scenarios", adapter: "solid_queue", env: shared)
