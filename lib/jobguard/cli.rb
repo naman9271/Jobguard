@@ -19,7 +19,7 @@ module JobGuard
 
     CONFIG_TEMPLATE = <<~RUBY.freeze
       JobGuard.configure do |config|
-        config.adapter = :sidekiq
+        config.adapter = ENV.fetch("JOBGUARD_ADAPTER", "sidekiq").to_sym
         config.timeout_seconds = 30
         config.artifacts_dir = "tmp/jobguard"
         config.allowed_hosts = ["127.0.0.1", "localhost"]

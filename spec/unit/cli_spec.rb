@@ -140,6 +140,7 @@ RSpec.describe JobGuard::CLI do
     expect(cli("init", "--app", workspace)).to eq(2)
     expect(File).not_to exist(path)
     expect(cli("init", "--app", workspace, "--yes")).to eq(0)
+    expect(File.read(path)).to include('ENV.fetch("JOBGUARD_ADAPTER", "sidekiq")')
     File.write(path, "mine")
     expect(cli("init", "--app", workspace, "--yes")).to eq(2)
     expect(File.read(path)).to eq("mine")
