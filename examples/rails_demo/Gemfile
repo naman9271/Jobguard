@@ -10,5 +10,5 @@ gem "sqlite3", ">= 2.1"
 group :test do
   gem "jobguard", path: ENV.fetch("JOBGUARD_PATH", "../..")
   gem "minitest", ">= 5.25"
-  gem "rspec-rails", "~> 8.0"
+  gem "rspec-rails", "~> 8.1"
 end
